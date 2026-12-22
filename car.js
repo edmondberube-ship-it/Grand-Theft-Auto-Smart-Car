@@ -42,14 +42,16 @@ export async function loadCars(scene, onStep) {
   const std = (color, o) => new THREE.MeshStandardMaterial({ color, roughness: .35, ...o }), kitMat = { navy: std(0x233a68), white: std(0xf2f2ee), steel: std(0x202124, { metalness: .5 }), clear: std(0xe8edf2, { roughness: .1, emissive: 0xfff4dc, emissiveIntensity: .5 }), gold: std(0xf0b040) };
   const kitGeo = {}; for (const k in kit) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(new Int16Array(bytes(kit[k].p)), v => v / 10000), 3)); g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(new Int8Array(bytes(kit[k].n)), v => v / 127), 3)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(bytes(kit[k].i)), 1)); kitGeo[k] = g; }
   const gcv = document.createElement('canvas'); gcv.width = gcv.height = 64; { const x = gcv.getContext('2d'), r = x.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.3, 'rgba(255,255,255,.35)'); r.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = r; x.fillRect(0, 0, 64, 64); } const glowTex = new THREE.CanvasTexture(gcv), policeTail = lamp();
-  function makePolice() {
-    const c = build(lite, sets.police, policeTail), red = std(0x7a0808, { roughness: .12, emissive: 0xff1205 }), blue = std(0x0a1f7a, { roughness: .12, emissive: 0x1450ff });
-    for (const k in kitGeo) { const m = new THREE.Mesh(kitGeo[k], k === 'red' ? red : k === 'blue' ? blue : kitMat[k]); m.castShadow = k === 'steel'; m.receiveShadow = true; c.shell.add(m); }
+  function lights(c) { const red = std(0x7a0808, { roughness: .12, emissive: 0xff1205 }), blue = std(0x0a1f7a, { roughness: .12, emissive: 0x1450ff });
+    const own = []; for (const k in kitGeo) { const m = new THREE.Mesh(kitGeo[k], k === 'red' ? red : k === 'blue' ? blue : kitMat[k]); m.castShadow = k === 'steel'; m.receiveShadow = true; c.shell.add(m); own.push(m); }
     const glow = (hex, px) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: hex, blending: THREE.AdditiveBlending, depthWrite: false })); s.position.set(px, 1.78, -.156); s.scale.setScalar(2.1); s.renderOrder = 10; c.shell.add(s); return s; }, gR = glow(0xff2a18, .33), gB = glow(0x2a6bff, -.33);
     c.flash = (t, on, near) => { gR.material.opacity = gB.material.opacity = near; const a = on && t % .5 < .25, b = on && !a; red.emissiveIntensity = a ? 4 : .25; blue.emissiveIntensity = b ? 5 : .25; gR.visible = a; gB.visible = b; };
-    return c;
+    return own;
   }
+  function makePolice() { const c = build(lite, sets.police, policeTail); lights(c); return c; }
+  // Turn any painted car into a police car and back
+  function policeSkin(c, on) { if (!on && !c.cop) return; if (!c.cop) { const o = {}; o.shell = c.shell; o.own = lights(o); o.flash0 = o.flash; o.flash = (t, a, n) => { if (o.on) o.flash0(t, a, n); }; c.cop = o; } const p = c.group.getObjectByName('paint').material; p.map = on ? pc : mc; if (p.userData.raw) p.userData.raw.value = on ? 1 : 0; c.cop.on = on; for (const m of c.cop.own) m.visible = on; if (!on) c.cop.flash0(0, false, 0); }
   // Another player's car: the light model with its own materials, so it can be painted
   function makeGuest() { const m = { ...sets.mine, paint: sets.mine.paint.clone(), window: glass({ opacity: .6 }) }; m.paint.map = mc; return build(lite, m, lamp()); }
-  return { me, makePolice, makeGuest, traffic };
+  return { me, policeSkin, makePolice, makeGuest, traffic };
 }

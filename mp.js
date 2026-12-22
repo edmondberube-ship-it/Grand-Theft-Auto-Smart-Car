@@ -4,8 +4,9 @@ import * as THREE from 'three';
 import { DT, WHEEL_R } from './physics.js';
 import { palette, drawDriver } from './figures.js';
 import { GUNS, SMALL } from './weapons.js';
-import { makeDresser, MENU, STANDARD, valid } from './garage.js';
+import { MENU, STANDARD, valid } from './garage.js';
 import { TOYS } from './shops.js';
+import { makeRider } from './rides.js';
 import { ground, onLand, spawn } from './world.js';
 
 const COLOURS = [0xe2452f, 0x2f7de0, 0xf3b92e, 0x3fae5a, 0xa04fd0, 0xf07aa8, 0x18a5a5, 0xf08a24], MAX = 7, LAG = .13;
@@ -19,7 +20,7 @@ const pack = look => MENU.map(m => look[m.id]).join(','), unpack = s => { const 
 
 export function makeNet({ scene, kit, cars, figs, phys, fx, arms }) {
   const { R, world } = phys, list = new Map(), N = { on: false, code: '', name: 'Player', id: 'me', list, kills: 0, now: 0, status: '', onHurt: null, onEvent: null, onChange: null, onChat: null, live: false };
-  let room = null, off = [], seq = 0, events = [], sendT = 0, api = null, lines = [], lineNo = 0, lineT = -9;
+  const rider = makeRider(kit, cars); let room = null, off = [], seq = 0, events = [], sendT = 0, api = null, lines = [], lineNo = 0, lineT = -9;
 
   /* One other player */
   function tag(name, hex) { const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = 320; c.height = 72; x.font = '800 38px Overpass, sans-serif'; const w = Math.min(300, x.measureText(name).width + 36); x.fillStyle = '#1d2a33d9'; x.beginPath(); if (x.roundRect) x.roundRect(160 - w / 2, 8, w, 56, 16); else x.rect(160 - w / 2, 8, w, 56); x.fill(); x.fillStyle = '#' + new THREE.Color(hex).getHexString(); x.fillRect(160 - w / 2 + 12, 54, w - 24, 5); x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(name, 160, 34, 284); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthWrite: false, depthTest: false, transparent: true, sizeAttenuation: true })); s.renderOrder = 20; s.scale.set(2.2, .5, 1); scene.add(s); return s; }
@@ -43,7 +44,7 @@ export function makeNet({ scene, kit, cars, figs, phys, fx, arms }) {
   phys.before.push(() => { if (!N.on) return; for (const r of list.values()) { const me = phys.car.body.translation(), gap = Math.hypot(r.pos.x - me.x, r.pos.z - me.z); if (r.jumped) r.soft = true; r.jumped = false; if (gap > 3.4) r.soft = false; const drive = r.mode === 0 && r.snaps.length > 0 && !r.soft; /* never appear inside someone */ if (drive !== r.body.isEnabled()) { r.body.setEnabled(drive); if (drive) { r.body.setTranslation(r.pos, true); r.body.setRotation(r.quat, true); } } if (drive) { const p = r.body.translation(); C.set(p.x, p.y, p.z).lerp(r.pos, .3); r.body.setNextKinematicTranslation(C); r.body.setNextKinematicRotation(r.quat); } } });
 
   function carOf(r) { // their own car, dressed the way they saved it
-    if (!r.car) { const model = cars.makeGuest(); r.car = { model, dress: makeDresser(kit, model), kits: {} }; } const key = r.toyNo + '|' + r.lookS; if (key !== r.look) { r.look = key; const t = TOYS[r.toyNo]; r.car.dress(t.mine ? unpack(r.lookS) : { paint: '#' + t.paint.toString(16).padStart(6, '0') }); for (const k in r.car.kits) r.car.kits[k].visible = false; if (t.kit) { const m = r.car.kits[t.kit] ??= new THREE.Mesh(kit.geo[t.kit], kit.plain); if (!m.parent) { m.castShadow = true; r.car.model.shell.add(m); } m.visible = true; } r.big = t.wheel || 1; r.lift = t.lift || 0; } return r.car;
+r.car ??= rider.make(); const key = r.toyNo + '|' + r.lookS; if (key !== r.look) { r.look = key; const t = TOYS[r.toyNo]; rider.wear(r.car, t, t.mine ? unpack(r.lookS) : null); r.big = r.car.big; r.lift = r.car.lift; } r.car.model.cop?.flash(N.now, true, .4); return r.car;
   }
 
   const state = me => ({ v: 1, t: r2(N.now), n: N.name, m: me.mode, p: [r2(me.p.x), r2(me.p.y), r2(me.p.z)], q: [r3(me.q.x), r3(me.q.y), r3(me.q.z), r3(me.q.w)], y: r2(me.yaw), s: r2(me.speed), a: r2(me.steer), w: r2(me.pitch), o: r2(me.aimYaw || 0), g: me.gun, i: me.aim ? 1 : 0, h: Math.round(me.hp), k: N.kills, c: me.toy, l: pack(me.look), x: lines, e: events });

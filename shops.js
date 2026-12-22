@@ -22,12 +22,13 @@ export const TOYS = [
   { id: 'royal', name: 'Royal VIP', price: 600, paint: 0xe9ad2c, kit: 'k_crown', top: 180, power: 1.7, grip: 1.25 },
   { id: 'rocket', name: 'Rocket', price: 750, paint: 0xe4e6ea, kit: 'k_rocket', top: 230, power: 2.2, grip: 1.3, flames: [[.98, .78, -1.45], [-.98, .78, -1.45]], jet: true, voice: { pitch: 1.3, gain: .9, whine: .04 } },
   { id: 'hellcat', name: 'Hellcat Smart', price: 1000, paint: 0xa30d10, kit: 'k_hell', top: 260, power: 2.7, grip: 1.45, flames: [[.34, .27, -1.62], [-.34, .27, -1.62]], burnout: true, voice: { pitch: .62, gain: 1.7, whine: .075 }, special: true },
+  { id: 'police', name: 'Police car', price: 0, paint: 0xffffff, top: 180, power: 1.6, grip: 1.25, police: true, stolen: true }, // only by stealing one
 ].map((t, i) => ({ ...t, i, colour: new THREE.Color(t.paint) }));
 export const toyById = Object.fromEntries(TOYS.map(t => [t.id, t]));
 const LIKE = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], SPOTS = [[-6, 3], [-6, 1], [-6, -1], [-6, -3], [-4.2, -4.05], [-2.1, -4.05], [0, -4.05], [2.1, -4.05], [6, 3.2], [6, 2.1], [6, 1], [6, -.1]]; // where each toy stands in the shop
 const SC = .26, HERO = .62; // toy sizes on show
 
-export function makeShops(scene, kit, model, people, phys, fx, sound, police) {
+export function makeShops(scene, kit, model, people, phys, fx, sound, police, cars) {
   const mk = (g, m = kit.plain) => { const o = new THREE.Mesh(kit.geo[g], m); o.castShadow = o.receiveShadow = true; return o; }, glass = new THREE.MeshStandardMaterial({ color: 0x9fc0c8, roughness: .05, metalness: .1, transparent: true, opacity: .16, depthWrite: false, envMapIntensity: 1.6, side: THREE.DoubleSide });
   const toy = shops[0], built = shops.map(s => { const g = new THREE.Group(); g.position.set(s.x, .15, s.z); g.rotation.y = s.yaw; const near = mk(s.model), panes = mk(s.model + 'G', glass); panes.castShadow = false; panes.renderOrder = 7; g.add(near, panes); let far = null; if (s.sign) { g.add(mk(s.sign)); g.add(far = mk('marketFar')); far.visible = false; } scene.add(g); return { s, g, near, panes, far }; });
   // The giant toy on the roof
@@ -44,7 +45,7 @@ export function makeShops(scene, kit, model, people, phys, fx, sound, police) {
   /* Turning the car you drive into the toy you threw */
   const skin = {}; for (const t of TOYS) if (t.kit) { const m = skin[t.kit] || (skin[t.kit] = mk(t.kit)); m.visible = false; m.position.y = -0; model.shell.add(m); }
   const dress = makeDresser(kit, model);
-  function become(t) { S.driving = t; const mine = t.mine ? dress(S.mycar) : (dress({ paint: '#' + t.paint.toString(16).padStart(6, '0') }), null); for (const k in skin) skin[k].visible = k === t.kit; const q = mine || t; Object.assign(phys.car.spec, { top: q.top, power: q.power, grip: q.grip }); sound.voice = q.voice || { pitch: 1, gain: 1, whine: 0 }; }
+  function become(t) { S.driving = t; const mine = t.mine ? dress(S.mycar) : (dress(t.look || { paint: '#' + t.paint.toString(16).padStart(6, '0') }), null); cars.policeSkin(model, !!t.police); for (const k in skin) skin[k].visible = k === t.kit; const q = mine || t; Object.assign(phys.car.spec, { top: q.top, power: q.power, grip: q.grip }); sound.voice = q.voice || { pitch: 1, gain: 1, whine: 0 }; }
 
   /* Cash lying about */
   const bills = new THREE.InstancedMesh(kit.geo.cash, kit.plain, 40), halo = new THREE.InstancedMesh(new THREE.RingGeometry(.30, .38, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x63e07c, transparent: true, opacity: .8, side: THREE.DoubleSide, depthWrite: false }), 40), drops = []; bills.castShadow = true; bills.frustumCulled = halo.frustumCulled = false; scene.add(bills, halo);
@@ -58,7 +59,7 @@ export function makeShops(scene, kit, model, people, phys, fx, sound, police) {
 
   const S = { view: 1, cash: 0, hot: 0, mycar: { ...STANDARD }, bought: new Set(), owned: new Set(['mine']), sel: 'mine', driving: TOYS[0], drops, tills, show, bubble: null, offer: null, grow: 1, flying: null };
   const save = makeSaves(() => ({ cash: S.cash - S.hot, owned: [...S.owned], look: S.mycar, bought: [...S.bought] }), d => {
-    S.cash = Math.max(0, d.cash | 0); S.hot = 0; if (Array.isArray(d.owned)) for (const k of d.owned) if (toyById[k]) S.owned.add(k); if (Array.isArray(d.bought)) for (const b of d.bought) if (typeof b === 'string' && valid(...b.split(':'))) S.bought.add(b);
+    S.cash = Math.max(0, d.cash | 0); S.hot = 0; if (Array.isArray(d.owned)) for (const k of d.owned) if (toyById[k] && !toyById[k].stolen) S.owned.add(k); if (Array.isArray(d.bought)) for (const b of d.bought) if (typeof b === 'string' && valid(...b.split(':'))) S.bought.add(b);
     if (d.look) for (const m of MENU) if (typeof d.look[m.id] === 'string' && valid(m.id, d.look[m.id])) S.mycar[m.id] = d.look[m.id]; if (S.driving.mine) become(S.driving); S.onLoad?.();
   });
   const say = (who, text, t) => { S.bubble = { who, text, t }; };

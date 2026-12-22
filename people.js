@@ -8,7 +8,7 @@ const safeToCross = (ns, t) => { const p = (t + (ns ? 0 : CYCLE / 2)) % CYCLE; r
 
 export function makePeople(figs, phys, fx, N = 62) {
   const { R, world } = phys, list = [];
-  for (let i = 0; i < N + 12; i++) {
+  for (let i = 0; i < N + 18; i++) {
     const cop = i >= N, kind = cop ? 'cop' : figs.kinds[i % figs.kinds.length], tone = Math.floor(Math.random() * 5), pal = cop ? palette(SKIN[tone], HAIR[0], 0x5f82b4, 0x141b2e) : palette(SKIN[tone], kind === 'tourist' && Math.random() < .6 ? 0xb9b4ae : tone > 2 ? pick([HAIR[0], HAIR[4], HAIR[1]]) : pick(HAIR), pick(SHIRT), pick(PANTS));
     const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setLinearDamping(.12).setAngularDamping(1.1).setCcdEnabled(true));
     world.createCollider(R.ColliderDesc.roundCuboid(.20, .72, .08, .05).setMass(62).setFriction(1.1).setRestitution(.02).setCollisionGroups(0x00020021), body); body.setEnabled(false);
@@ -103,7 +103,12 @@ export function makePeople(figs, phys, fx, N = 62) {
       const row = figs.add(p.kind, M, p.pal, 0, [['getup', (p.rise ?? 1) * 27, up, true], ['cower', (p.clock || 0) * 1.6, h], ['idle', (p.clock || 0) * .32, still * rest * (1 - p.call)], ['phone', (p.clock || 0) * .3, still * rest * p.call], [p.gait || 'walk', p.phase, m * (1 - r) * rest], [arm ? 'jog' : 'panic', p.phase, m * r * rest]], over.length ? over : null, far); if (arm && row !== undefined) gun(row, M, 'aim1', 'pistol');
     }
   }
-  const api = { list, spawn, hurt, addStatic, fright, onDeath: null, detail: 1, limit: N,
+  // Pulled out of a car: someone far away takes the driver's place and lands on the street next to it
+  function pull(kind, pal, x, z, yaw, dx, dz, dead, me) {
+    let best = null, bd = 30; for (const p of list) if (p.role === 'civ' && p.state === 'walk' && !p.shop) { const d = Math.hypot(p.x - me.x, p.z - me.z) + (p.kind === kind ? 200 : 0); if (d > bd) { bd = d; best = p; } } if (!best) return null; const p = best;
+    spawn(p, me, 0, 40); [p.x, p.z] = push(x, z, .3); p.y = ground(p.x, p.z); p.yaw = yaw; if (p.kind === kind && pal) p.pal = pal; let n = 0, nd = 1e9; walk.forEach((w, i) => { const d = Math.hypot(w.x - p.x, w.z - p.z); if (d < nd) { nd = d; n = i; } }); p.to = n; p.from = walk[n].n[0].to; p.cross = null; fall(p, dx * 2.6, 1.6, dz * 2.6, .5); if (dead) p.hp = 0; return p;
+  }
+  const api = { list, spawn, hurt, pull, addStatic, fright, onDeath: null, detail: 1, limit: N,
     setLimit(n, me) { api.limit = n; list.forEach((p, i) => { if (p.role !== 'civ') return; if (i >= n) { p.state = 'off'; p.body.setEnabled(false); } else if (p.state === 'off') spawn(p, me, 40, 135); }); }, fall, update, draw, capture() { for (const p of list) if (p.state === 'down' && !p.frozen) { p.p0.copy(p.p1); p.q0.copy(p.q1); rag(p); } },
     // nearest person along a ray, standing or knocked down but alive
     ray(o, d, max, skip) { let best = null, bt = max; const h = Math.hypot(d.x, d.z) || 1e-6; for (const p of list) { if (p.state === 'down' && p.hp > 0 && p !== skip) { const X = p.p1.x - o.x, Y = p.p1.y - o.y, Z = p.p1.z - o.z, t = X * d.x + Y * d.y + Z * d.z; if (t > 0 && t < bt + .2 && Math.hypot(X - d.x * t, Y - d.y * t, Z - d.z * t) < .5) { bt = t; best = { p, t, head: false }; } continue; } if (p.state !== 'walk' || p === skip) continue; const dx = p.x - o.x, dz = p.z - o.z, t = (dx * d.x + dz * d.z) / (h * h), m = Math.hypot(dx - d.x * t, dz - d.z * t); if (t < 0 || t - .2 > bt || m > .32) continue; const y = o.y + d.y * t - p.y; if (y < 0 || y > 1.85) continue; bt = t; best = { p, t, head: y > 1.48 && m < .2 }; } return best; },

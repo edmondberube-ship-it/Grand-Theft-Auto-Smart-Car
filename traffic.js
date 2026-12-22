@@ -87,6 +87,8 @@ export function makeTraffic(scene, kit, figs, phys, near, N = 26) {
       iq.copy(c.q1).invert(); lo.copy(o).sub(c.p1).applyQuaternion(iq); ld.copy(d).applyQuaternion(iq); if (c.driver) for (const [y, r] of [[1.24, .17], [.98, .24]]) { t3.set(.36, y, -.12).sub(lo); const t = t3.dot(ld), m = Math.hypot(lo.x + ld.x * t - .36, lo.y + ld.y * t - y, lo.z + ld.z * t + .12); if (m < r && lo.y + ld.y * t > .93) { c.driver = false; c.slump = true; S.crash(c, 9); return 'driver'; } }
       c.hp -= dmg; c.flee = 9; if (c.hp <= 0 && !c.dead && !c.burn) { c.burn = 3.2; if (c.driver) c.flee = 0; S.crash(c, 9); } return 'body';
     },
+    // You took this one: it leaves the traffic
+    take(c) { leave(c); c.book = null; c.state = 'off'; c.body.setEnabled(false); },
     wreckIt(c) { c.dead = true; c.driver = false; c.burn = 0; c.hp = 0; S.crash(c, 9); },
     capture() { for (const c of cars) { if (c.state === 'off') continue; c.p0.copy(c.p1); c.q0.copy(c.q1); read(c); if (c.state === 'drive' && c.cx !== undefined) { const v = c.body.linvel(); if (Math.hypot(v.x - c.cx, v.z - c.cz) > 1.8) S.crash(c, 3); } } },
     update(dt, me, look, fx) { for (const c of cars) { if (c.state !== 'off') { c.honk -= dt; c.flee -= dt; if (c.hp < 50 && Math.random() < dt * (c.burn || c.dead ? 26 : 9)) { t3.set((Math.random() - .5) * .7, .95, 1.1).applyQuaternion(c.q1).add(c.p1); if (c.burn || c.dead && c.wreck > -6) fx.puff(t3.x, t3.y, t3.z, 0, 1.6 + Math.random(), 0, .5 + Math.random() * .4, .45, [1, .5, .1], 1.2, 0, .8); fx.puff(t3.x, t3.y + .3, t3.z, (Math.random() - .5) * .5, 1.7, (Math.random() - .5) * .5, .6, 1.6, c.burn || c.dead ? [.06, .06, .06] : [.45, .45, .46], .5); } if (c.burn > 0 && (c.burn -= dt) <= 0) { S.wreckIt(c); S.onBoom?.(c); } }

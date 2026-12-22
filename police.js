@@ -4,9 +4,10 @@ import { roads, ground, push, viaDoor } from './world.js';
 import { DT, AXLE as AX, TRACK as TR, WHEEL_R as WR, steady } from './physics.js';
 import { SKIN, HAIR, pick, palette, drawDriver } from './figures.js';
 
-const REST = .25, SAG = .075, MAX = 5;
-const WANT = [0, 1, 1, 2, 3, 3], CREW_HP = 55, CAR_HP = 130; // cars after you at each star level, two officers in each
-export const STARS_AT = [4, 8, 14, 22, 32]; // crime points for each star: one accident is never enough
+const REST = .25, SAG = .075, MAX = 8;
+const WANT = [0, 1, 2, 3, 5, 7], LOSE = [0, 14, 24, 38, 52, 70], REST_ = [0, 20, 17, 13, 9, 6], // seconds out of sight before they give up, and before a beaten car is replaced
+  CREW_HP = 55, CAR_HP = 130; // cars after you at each star level, two officers in each
+export const STARS_AT = [4, 9, 17, 30, 50]; // crime points for each star: one accident is never enough
 
 /* Road map: every road sample is a node; crossings join roads together */
 const nodes = roads.flatMap((r, ri) => r.pts.map((p, i) => ({ x: p.x, z: p.z, tx: p.tx, tz: p.tz, r: ri, i, n: [], shift: 0, d: 0 })));
@@ -25,7 +26,7 @@ export function makePolice(buildCar, figs, phys, people, fx, who, traffic) { // 
     body.setEnabled(false); const model = buildCar(); model.group.visible = false;
     return { body, v, model, crew: [], hp: CAR_HP, burn: 0, on: false, steer: 0, spin: 0, spin0: 0, stuck: 0, back: 0, jams: 0, wait: 0, aim: { x: 0, z: 0 }, dist: 999, sees: false, close: false, p0: new THREE.Vector3(), p1: new THREE.Vector3(), q0: new THREE.Quaternion(), q1: new THREE.Quaternion() };
   });
-  const S = { cops, stars: 0, robbery: false, wait: 6, heat: 0, calm: 0, hurtYou: null, seenAgo: 0, met: false, bust: 0, event: null, nearest: 999 };
+  const S = { cops, limit: MAX, spot: { x: 0, z: 0 }, stars: 0, robbery: false, wait: 6, heat: 0, calm: 0, hurtYou: null, seenAgo: 0, met: false, bust: 0, event: null, nearest: 999 };
   let last = { x: 0, z: 0 }, think = 0, clock = 0; const iq = new THREE.Quaternion(), lo = new THREE.Vector3(), ld = new THREE.Vector3(), t3 = new THREE.Vector3();
   const fwd = b => { const q = b.rotation(); return { x: 2 * (q.x * q.z + q.w * q.y), y: 2 * (q.y * q.z - q.w * q.x), z: 1 - 2 * (q.x * q.x + q.y * q.y) }; };
   const upY = b => { const q = b.rotation(); return 1 - 2 * (q.x * q.x + q.z * q.z); };
@@ -47,7 +48,7 @@ export function makePolice(buildCar, figs, phys, people, fx, who, traffic) { // 
       const l = Math.hypot(dx, dy, dz) || 1; c.sees = d < (S.robbery ? 95 : 60) && alive(c).length > 0 && !c.dead && !world.castRay(new R.Ray({ x: q.x, y: q.y + 1.3, z: q.z }, { x: dx / l, y: dy / l, z: dz / l }), l, true, R.QueryFilterFlags.ONLY_FIXED); if (c.sees || d < 14 && alive(c).length) seen = true;
     }
     for (const o of officers) if (o.state === 'walk') { const d = Math.hypot(p.x - o.x, p.z - o.z); if (d < 30) seen = true; }
-    if (S.stars && seen) { last = { x: p.x, z: p.z }; S.seenAgo = 0; S.met = true; }
+    if (S.stars && seen) { last = { x: p.x, z: p.z }; S.spot = last; S.look = 0; S.seenAgo = 0; S.met = true; }
     flood(nearest(last.x, last.z));
     cops.forEach((c, k) => {
       if (!c.on) return; const q = c.body.translation();
@@ -78,7 +79,12 @@ export function makePolice(buildCar, figs, phys, people, fx, who, traffic) { // 
   });
   return Object.assign(S, {
     // points: a knock-down .5, a death 1, shooting someone 1.5, hurting an officer 3
-    crime(n) { S.heat += n; S.calm = 0; const k = STARS_AT.filter(q => S.heat >= q).length, up = k > S.stars; if (up && !S.stars) S.met = false; S.stars = Math.max(k, S.stars); S.seenAgo = 0; const p = who().pos; last = { x: p.x, z: p.z }; think = 0; return up; },
+    crime(n) { S.heat += n; S.calm = 0; const k = STARS_AT.filter(q => S.heat >= q).length, up = k > S.stars; if (up && !S.stars) S.met = false; S.stars = Math.max(k, S.stars); S.seenAgo = 0; const p = who().pos; last = { x: p.x, z: p.z }; S.spot = last; think = 0; return up; },
+    // You took this police car: anyone inside is put out on the street and keeps after you
+    take(c) {
+      const T = who().pos; for (const m of aboard(c)) { const o = officers.find(o => o.state === 'off'); if (!o) break; const f = fwd(c.body), sd = m === c.crew[0] ? 1.5 : -1.5; Object.assign(o, { state: 'walk', hp: m.hp, pal: m.pal, mate: m, x: c.p1.x + f.z * sd, z: c.p1.z - f.x * sd, shoot: 1.8 + Math.random(), stun: 1.1, back: 0, hiding: 0, pause: 0, flinch: 0 }); [o.x, o.z] = push(o.x, o.z, .3); o.y = ground(o.x, o.z); o.yaw = Math.atan2(T.x - o.x, T.z - o.z); o.rise = undefined; m.o = o; }
+      for (const m of c.crew) if (m.o) m.o.car = null; c.crew = []; off(c); S.had = Math.max(0, S.had - 1);
+    },
     // A shop alarm: three stars at once, cars from close by, and tips about where you are for the first 40 seconds
     raid() { S.robbery = true; S.hunt = 40; S.tip = 0; S.gap = 0; this.crime(Math.max(1, STARS_AT[2] - S.heat)); S.gap = 0; },
     capture() { for (const c of cops) if (c.on) { c.p0.copy(c.p1); c.q0.copy(c.q1); read(c); } },
@@ -90,10 +96,11 @@ export function makePolice(buildCar, figs, phys, people, fx, who, traffic) { // 
         if (!c.dead && !alive(c).length) { c.left += dt; if (c.left > 25 && c.dist > 45 || c.left > 90) off(c); }
         else if (c.crew[0].hp <= 0 && c.crew[1].hp > 0 && !c.crew[1].o && !who().foot) { c.swap = (c.swap || 0) + dt; if (c.swap > 3) { c.swap = 0; c.crew.reverse(); } } // the partner takes the wheel
       }
-      if (S.had > active.length) S.gap = Math.max(S.gap || 0, S.robbery ? 9 : 20); S.had = active.length; // beaten a car? Nobody new turns up for a good while
+      if (S.had > active.length) S.gap = Math.max(S.gap || 0, Math.min(S.robbery ? 9 : 20, REST_[S.stars])); S.had = active.length; // beaten a car? Nobody new turns up for a good while
       if (S.stars) {
-        S.gap = (S.gap || 0) - dt; if (active.length < WANT[S.stars] + (S.robbery ? 1 : 0) && S.gap <= 0) { const c = cops.find(c => !c.on); if (c) send(c); S.gap = S.robbery ? 1 : 2.5; }
-        S.seenAgo += dt; if (S.robbery) { S.tip = (S.tip || 0) - dt; if (S.tip < 0 && S.hunt > 0) { S.tip = 7; const p = who().pos; last = { x: p.x, z: p.z }; } S.hunt -= dt; if (S.hunt > 0) S.seenAgo = Math.min(S.seenAgo, S.wait - 8); } S.wait = S.robbery ? 20 : S.met ? 6 : 14; if (S.seenAgo > S.wait) { S.robbery = false; S.stars = 0; S.heat = 0; S.event = 'escaped'; S.quit = 0; }
+        S.gap = (S.gap || 0) - dt; if (active.length < Math.min(S.limit, WANT[S.stars] + (S.robbery ? 1 : 0)) && S.gap <= 0 && (S.seenAgo < 9 || S.hunt > 0 && S.robbery || !S.met)) { const c = cops.find(c => !c.on); if (c) send(c); S.gap = S.robbery ? 1 : 2.5; }
+        S.seenAgo += dt; if (S.robbery) { S.tip = (S.tip || 0) - dt; if (S.tip < 0 && S.hunt > 0) { S.tip = 7; const p = who().pos; last = { x: p.x, z: p.z }; } S.hunt -= dt; if (S.hunt > 0) S.seenAgo = Math.min(S.seenAgo, S.wait - 8); } S.wait = LOSE[S.stars]; if (S.seenAgo > 5 && (S.look = (S.look || 0) - dt) < 0) { S.look = 7; const a = Math.random() * 6.28, r = 15 + Math.random() * Math.min(70, S.seenAgo * 2.2); last = { x: S.spot.x + Math.cos(a) * r, z: S.spot.z + Math.sin(a) * r }; } // they search the streets around where they lost you
+         if (S.seenAgo > S.wait) { S.robbery = false; S.stars = 0; S.heat = 0; S.event = 'escaped'; S.quit = 0; }
         const w = who(), slow = w.foot ? officers.some(o => o.state === 'walk' && !(o.stun > 0) && Math.hypot(o.x - w.pos.x, o.z - w.pos.z) < 1.5 && Math.abs(w.pos.y - o.y) < 1.6) : Math.hypot(w.vel.x, w.vel.z) * 3.6 < 9 && active.some(c => c.dist < 6.5); S.bust = slow ? S.bust + dt : Math.max(0, S.bust - dt * 2);
         if (S.bust > (w.foot ? 2.6 : 4)) { S.event = 'busted'; S.bust = 0; }
       } else { S.gap = 2; S.had = 0; S.calm += dt; if (S.calm > 7) S.heat = Math.max(0, S.heat - dt * .12); S.bust = 0; if (on.length) { S.quit = (S.quit || 0) + dt; for (const c of active) if (c.dist > 60 || S.quit > 20 && c.dist > 30) off(c); } }
