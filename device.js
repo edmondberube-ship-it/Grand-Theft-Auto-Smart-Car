@@ -18,7 +18,23 @@ export const lite = quality.name === 'low' || coarse; // smaller textures and li
 export const setQuality = n => { store('smart-quality', n); };
 
 /* Shows the touch controls as soon as someone touches, and hides them again for a keyboard, mouse or controller */
-export const ui = { touch: coarse, pad: false, change: null };
+const track0 = store('smart-pointer');
+export const ui = { touch: coarse, pad: false, change: null, mac: /Mac/i.test(navigator.platform), track: track0 ? track0 === 'trackpad' : /Mac/i.test(navigator.platform) && !coarse, told: () => { const t = store('smart-track-told'); store('smart-track-told', '1'); return !!t; } };
+export const setTrack = on => { ui.track = on; store('smart-pointer', on ? 'trackpad' : 'mouse'); ui.change?.(); };
+
+/* Two fingers sliding on a trackpad arrive as wheel events. use(event, dx, dy) gets how far the fingers moved and returns true when the game used it.
+   Macs keep sending events after the fingers lift (the glide), which would make the view drift, so those are held back. */
+export function twoFingers(use, found) {
+  let last = 0, peak = 0, was = 0, fall = 0, side = 0;
+  addEventListener('wheel', e => {
+    if (e.ctrlKey) { e.preventDefault(); return; } // pinching must not zoom the page
+    if (!ui.track && store('smart-pointer') !== 'mouse' && !e.shiftKey && e.deltaMode === 0 && e.deltaX && ++side === 6) { ui.track = true; ui.change?.(); found(); } // a plain mouse wheel never goes sideways
+    if (!ui.track) return; const u = e.deltaMode === 1 ? 16 : 1, dx = -e.deltaX * u, dy = -e.deltaY * u, now = performance.now(), size = Math.hypot(dx, dy);
+    if (now - last > 90 || size > was * 1.3 + 2) { peak = size; fall = 0; } else if (size < was) fall++; else if (size > was) fall = Math.max(0, fall - 2);
+    peak = Math.max(peak, size); last = now; was = size;
+    const k = (fall > 5 && size < peak * .7 ? .15 : 1) * Math.min(1, 90 / (size || 1)); if (use(e, dx * k, dy * k)) e.preventDefault();
+  }, { passive: false });
+}
 const mode = (touch, pad) => { if (ui.touch === touch && ui.pad === pad) return; ui.touch = touch; ui.pad = pad; document.body.classList.toggle('tui', touch); document.body.classList.toggle('onpad', pad); ui.change?.(); };
 document.body.classList.toggle('tui', coarse); let touchedAt = -1e9;
 addEventListener('pointerdown', e => { if (e.pointerType === 'touch') { touchedAt = performance.now(); mode(true, false); } else if (e.pointerType === 'mouse' && performance.now() - touchedAt > 1200) mode(false, false); }, true);

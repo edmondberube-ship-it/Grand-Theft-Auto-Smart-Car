@@ -21,7 +21,7 @@ import { makeRider, makeLot, stolenRide } from './rides.js';
 import { makeFx } from './fx.js';
 import { makeSound } from './sound.js';
 import { makeNet, makeCode, cleanCode } from './mp.js';
-import { LEVELS, quality, setQuality, lite, ui, joystick, controller, box, stage } from './device.js';
+import { LEVELS, quality, setQuality, lite, ui, setTrack, twoFingers, joystick, controller, box, stage } from './device.js';
 import { MENU, priceOf } from './garage.js';
 import { makeShops, TOYS, toyById } from './shops.js';
 import { ground, spawn, push, blocks, buildings, isRoad, onLand, shops, shopAt, inside, paths, EDGE_X, EDGE_Z, POND } from './world.js';
@@ -77,7 +77,7 @@ async function boot(saved) {
   /* ---- Input ---- */
   const keys = new Set(), touch = { mx: 0, my: 0 }, gp = controller(); let slowOn = false, busted = 0, playing = false, paused = false, camMode = 0, shiftLock = false, wheel = null, trigger = false, aiming = false;
   const DRIVE = { ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'brake', KeyS: 'brake', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Space: 'slow', KeyE: 'hand' }, body = document.body.classList;
-  const go = () => { if (playing) return; playing = true; fit.play(); if (ui.touch && Math.min(screen.width, screen.height) < 600) { const E = document.documentElement, f = E.requestFullscreen || E.webkitRequestFullscreen; try { f?.call(E, { navigationUI: 'hide' })?.catch?.(() => {}); } catch { /* this phone has no full screen for pages */ } } body.add('playing'); sound.start(); $('view').focus(); };
+  const go = () => { if (playing) return; playing = true; fit.play(); if (ui.touch && Math.min(screen.width, screen.height) < 600) { const E = document.documentElement, f = E.requestFullscreen || E.webkitRequestFullscreen; try { f?.call(E, { navigationUI: 'hide' })?.catch?.(() => {}); } catch { /* this phone has no full screen for pages */ } } body.add('playing'); sound.start(); $('view').focus(); if (ui.track && !ui.touch && !ui.pad && !ui.told()) toast('Trackpad controls are on. See How to play'); };
   const reset = () => { if (player.on) return; phys.respawn(); snap(); };
   const mute = () => { const m = sound.toggle(); $('mute').textContent = m ? 'Sound off' : 'Sound on'; $('mute').setAttribute('aria-pressed', !m); };
   const rebuild = () => { phys.mend(null, land); phys.resetProps(); things.snap(); hud(); };
@@ -90,24 +90,30 @@ async function boot(saved) {
   const reload = () => { const g = arms.def, o = arms.own[arms.gun]; if (g.id === 'fist' || arms.reload > 0 || o.mag >= g.mag || o.left <= 0) return; arms.reload = arms.reloadFor = g.id === 'shotgun' || g.id === 'rocket' ? 1.8 : 1.4; sound.click(1200); };
   const equip = id => { if (arms.select(id)) { aimW = 0; sound.click(2200); hud(); } };
   // Caps Lock switches slow motion on and off. Macs send only a key-down when the light turns on and a key-up when it turns off.
-  const mac = /Mac/i.test(navigator.platform);
+  const mac = ui.mac;
   const typing = e => !!e.target?.closest?.('input'); // names and codes, not game keys
   addEventListener('keydown', e => { if (typing(e) || panels.open) return; if (e.code === 'CapsLock' && !e.repeat && playing) slowOn = !slowOn; });
   addEventListener('keyup', e => { if (e.code === 'CapsLock' && mac && playing) slowOn = !slowOn; });
+  /* Trackpad: two fingers look around, a two-finger click switches aiming, X shoots, Z is slow motion and the arrow keys look while walking */
+  const arrows = new Set(); let arrowT = 0, keyFire = false, fired = false, drop = false, aimAt = 0, aimWas = false, aimBy = 0;
+  const pull = by => { keyFire = by; trigger = true; fired = drop = false; }, letGo = () => { if (trigger && !fired) drop = true; else trigger = false; }; // a quick tap still counts as one shot
+  const aimOn = by => { aimWas = aiming; aimAt = performance.now(); aimBy = by; aiming = true; }, aimOff = () => { if (aimBy && aiming) aiming = ui.track && !aimWas && performance.now() - aimAt < 320; aimBy = 0; }; // trackpad: a short press keeps aiming, another one stops
   addEventListener('keydown', e => {
     if (typing(e) || panels.key(e) || body.contains('joining')) return; if (e.ctrlKey || e.metaKey || e.altKey) return; if (e.target.closest?.('button') && (e.code === 'Space' || e.code === 'Enter')) { if (playing) e.preventDefault(); else return; }
     if (playing && toyList) { const i = /^Digit\d$/.test(e.code) ? (+e.code[5] + 9) % 10 : -1; if (e.code === 'KeyG' || e.code === 'Escape') { closeToys(); return; } if (i >= 0) { if (toyList[i]) holdToy(toyList[i]); return; } }
     if (tuning) { if (e.code === 'Escape' || e.code === 'KeyF') closeGarage(); if (/^(Tab|Space|Arrow)/.test(e.code)) e.preventDefault(); return; }
     if (playing && e.code === 'KeyE' && (player.on || act === 'garage')) { e.preventDefault(); if (!e.repeat) use(); return; }
+    if (playing && ui.track && (player.on || shiftLock) && e.code.startsWith('Arrow')) { e.preventDefault(); arrows.add(e.code); return; }
     const k = DRIVE[e.code]; if (k) { e.preventDefault(); go(); sound.start(); keys.add(k); return; } if (!playing) return;
     if (!player.on && /^Digit[1-8]$/.test(e.code) && !SMALL.includes(GUNS[+e.code[5] - 1].id)) toast('Only small guns in the car');
     if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat) openWheel(); return; } if (e.repeat) return;
-    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') setLock(!shiftLock); else if (e.code === 'KeyF') swap(); else if (e.code === 'KeyG') openToys(); else if (e.code === 'KeyQ' && player.on) aiming = true; else if (e.code === 'KeyR') player.on ? reload() : reset(); else if (e.code === 'KeyC') camMode = (camMode + 1) % 3; else if (e.code === 'KeyM') bigMap(); else if (e.code === 'KeyN') mute(); else if (e.code === 'KeyT') rebuild(); else if (e.code === 'Enter' && net.on && !e.repeat) { e.preventDefault(); talk(true); } else if (/^Digit[1-8]$/.test(e.code) && (player.on || SMALL.includes(GUNS[+e.code[5] - 1].id))) equip(GUNS[+e.code[5] - 1].id);
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') setLock(!shiftLock); else if (e.code === 'KeyF') swap(); else if (e.code === 'KeyG') openToys(); else if (e.code === 'KeyQ' && player.on) aimOn('q'); else if (e.code === 'KeyX') { if (!wheel) pull(true); } else if (e.code === 'KeyZ') slowOn = !slowOn; else if (e.code === 'KeyR') player.on ? reload() : reset(); else if (e.code === 'KeyC') camMode = (camMode + 1) % 3; else if (e.code === 'KeyM') bigMap(); else if (e.code === 'KeyN') mute(); else if (e.code === 'KeyT') rebuild(); else if (e.code === 'Enter' && net.on && !e.repeat) { e.preventDefault(); talk(true); } else if (/^Digit[1-8]$/.test(e.code) && (player.on || SMALL.includes(GUNS[+e.code[5] - 1].id))) equip(GUNS[+e.code[5] - 1].id);
   });
-  addEventListener('keyup', e => { if (typing(e)) return; if (e.code === 'KeyQ') aiming = false; const k = DRIVE[e.code]; if (k) { keys.delete(k); if (playing) e.preventDefault(); } if (e.code === 'Tab' && wheel && !wheel.tap) closeWheel(true); });
-  addEventListener('blur', () => { keys.clear(); trigger = aiming = false; for (const k in touch) touch[k] = 0; $('aim').classList.remove('on'); if (wheel) closeWheel(false); });
+  addEventListener('keyup', e => { if (typing(e)) return; if (e.code === 'KeyQ' && aimBy === 'q') aimOff(); if (e.code === 'KeyX' && keyFire) letGo(); arrows.delete(e.code); const k = DRIVE[e.code]; if (k) { keys.delete(k); if (playing) e.preventDefault(); } if (e.code === 'Tab' && wheel && !wheel.tap) closeWheel(true); });
+  addEventListener('blur', () => { keys.clear(); arrows.clear(); trigger = aiming = false; for (const k in touch) touch[k] = 0; $('aim').classList.remove('on'); if (wheel) closeWheel(false); });
   document.addEventListener('visibilitychange', () => { paused = document.hidden; sound.quiet(paused); });
   $('go').onclick = go; $('mute').onclick = mute; $('reset').onclick = reset; $('rebuild').onclick = rebuild; $('cam').onclick = () => { camMode = (camMode + 1) % 3; }; $('swap').onclick = () => swap(); $('lock').onclick = () => setLock(!shiftLock); $('menu').onclick = () => { const on = body.toggle('menuing'); $('menu').setAttribute('aria-expanded', on); };
+  const showP = () => { $('pointer').textContent = ui.track ? 'Using: Trackpad' : 'Using: Mouse'; }; showP(); $('pointer').onclick = () => { setTrack(!ui.track); arrows.clear(); showP(); }; for (const i of ['settings', 'settings2']) $(i).addEventListener('click', showP);
   const names = { auto: 'Auto', low: 'Low', medium: 'Medium', high: 'High' }, showQ = () => { $('gfx').textContent = `Graphics: ${quality.auto ? 'Auto' : names[quality.name]}`; }; showQ(); $('gfx').onclick = () => { const L = ['auto', 'low', 'medium', 'high'], n = L[(L.indexOf(quality.auto ? 'auto' : quality.name) + 1) % 4]; setQuality(n); quality.auto = n === 'auto'; if (n !== 'auto') applyQuality(n, true); slowFrames = seen = 0; showQ(); };
   const fsEl = document.documentElement, fs = fsEl.requestFullscreen || fsEl.webkitRequestFullscreen; $('full').hidden = !fs || !(document.fullscreenEnabled || document.webkitFullscreenEnabled); $('full').onclick = () => { if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document); else { const q = fs.call(fsEl); q?.catch?.(() => {}); } };
   $('aim').onclick = () => { aiming = !aiming; $('aim').classList.toggle('on', aiming); }; $('load1').onclick = () => reload(); $('prompt').onclick = () => { if (act === 'use' || act === 'garage') use(); else if (act === 'car') swap(); }; joystick($('stick'), touch); addEventListener('pointerdown', () => { if (playing) sound.start(); }, true); let act = '';
@@ -119,12 +125,18 @@ async function boot(saved) {
   const turn = (dx, dy, k = 1) => { const z = camera.fov / 60 * k; if (player.on || shiftLock) { view.yaw -= dx * .0026 * z; view.pitch = clamp(view.pitch - dy * .0024 * z, -1.15, 1.1); } else if (tuning) { tuneYaw -= dx * .009; look.pitch = clamp(look.pitch + dy * .005, -.25, .9); look.t = 1.5; } else { look.yaw -= dx * .006; look.pitch = clamp(look.pitch + dy * .004, -.25, .9); look.t = 1.5; } };
   $('view').addEventListener('contextmenu', e => e.preventDefault());
   // Mouse buttons use mouse events: pointer events only report the first button, so aiming would swallow the shot
-  $('view').addEventListener('mousedown', e => { if (!playing) return; if (shiftLock && !locked()) { try { $('view').requestPointerLock?.()?.catch?.(() => {}); } catch { /* not allowed here */ } } if (tuning) return; if (e.button === 0) trigger = true; if (e.button === 2 && player.on) aiming = true; });
-  addEventListener('mouseup', e => { if (e.button === 0) trigger = false; if (e.button === 2) aiming = false; });
+  $('view').addEventListener('mousedown', e => { if (!playing) return; if (shiftLock && !locked()) { try { $('view').requestPointerLock?.()?.catch?.(() => {}); } catch { /* not allowed here */ } } if (tuning) return; if (e.button === 2 || mac && e.ctrlKey && e.button === 0) { if (player.on) aimOn('m'); } else if (e.button === 0) pull(false); });
+  addEventListener('mouseup', e => { if (aimBy === 'm' && (e.button === 2 || mac && e.ctrlKey)) aimOff(); else if (e.button === 0 && !keyFire) letGo(); });
+  $('view').addEventListener('webkitmouseforcewillbegin', e => e.preventDefault()); // a hard press on a Mac must not open the dictionary
+  const spin = (dx, dy) => { wheel.x += dx; wheel.y += dy; const l = Math.hypot(wheel.x, wheel.y); if (l > 120) { wheel.x *= 120 / l; wheel.y *= 120 / l; } if (l > 28) pickSlot(Math.round(Math.atan2(wheel.x, -wheel.y) / (Math.PI / 4) + 8) % 8); };
+  twoFingers((e, dx, dy) => {
+    if (!playing || panels.open || mapOpen || toyList || ['joining', 'talking', 'menuing'].some(c => body.contains(c)) || tuning && e.target !== $('view')) return false;
+    if (wheel) { if (!wheel.tap) spin(dx, dy); return true; } turn(dx, dy, player.on || shiftLock ? 1.5 : 1); return true;
+  }, () => toast('Trackpad controls are on. See How to play'));
   $('view').addEventListener('pointerdown', e => { if (!playing) return; if (!tuning && e.pointerType === 'mouse' && e.button === 0 || drag) return; dragId = e.pointerId; drag = [e.clientX, e.clientY]; if (!locked()) try { $('view').setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } });
   addEventListener('pointermove', e => {
     if (e.pointerType === 'mouse' && !locked()) { ptr.x = clamp(e.clientX - box.x, 0, box.w); ptr.y = clamp(e.clientY - box.y, 0, box.h); }
-    if (wheel && !wheel.tap) { wheel.x += e.movementX; wheel.y += e.movementY; const l = Math.hypot(wheel.x, wheel.y); if (l > 120) { wheel.x *= 120 / l; wheel.y *= 120 / l; } if (l > 28) pickSlot(Math.round(Math.atan2(wheel.x, -wheel.y) / (Math.PI / 4) + 8) % 8); return; }
+    if (wheel && !wheel.tap) { spin(e.movementX, e.movementY); return; }
     if (locked()) return turn(e.movementX, e.movementY); if (shiftLock && e.pointerType === 'mouse') { turn(e.movementX, e.movementY); lastMouse = e.clientX; return; } if (!drag || e.pointerId !== dragId) return; const tk = player.on ? e.pointerType === 'touch' ? 2.2 : 1.5 : 1; turn((e.clientX - drag[0]) * tk, (e.clientY - drag[1]) * tk); drag = [e.clientX, e.clientY]; });
   for (const n of ['pointerup', 'pointercancel']) addEventListener(n, e => { if (e.pointerId === dragId) drag = null; });
   const held = k => keys.has(k) || touch[k];
@@ -234,7 +246,7 @@ async function boot(saved) {
     if (player.on) { const near = carNear(); if (!near) { toast(`No car close enough. Your last one is the blue arrow on the map`); return; } if (near.kind !== 'own') take(near); seatFrom = new THREE.Matrix4().compose(PP.set(player.x, player.y, player.z), PQ.setFromAxisAngle(YUP, player.yaw), one); seatT = 0; player.leave(); trigger = aiming = false; body.remove('foot'); camYaw = carSpot().yaw; camPos.copy(camera.position); if (shiftLock) setLock(false); sound.burst(.4, 500, .14); hud(); return; }
     const v = car.body.linvel(); if (Math.hypot(v.x, v.z) > 5) { toast('Slow down before you get out'); return; }
     const { p, yaw } = carSpot(), s = Math.sin(yaw), c = Math.cos(yaw); let best = null; for (const [a, b] of [[1.4, 0], [-1.4, 0], [0, -2.2], [0, 2.3]]) { const x = p.x + c * a + s * b, z = p.z - s * a + c * b, [qx, qz] = push(x, z, .35), d = Math.hypot(qx - x, qz - z); if (!best || d < best.d - .05) best = { x: qx, z: qz, d }; }
-    player.enter(best.x, best.z, yaw, Math.max(ground(best.x, best.z), p.y - .1) + .06); view.yaw = yaw; view.pitch = -.14; body.add('foot'); sound.burst(.4, 700, .12); hud(); if (!seenFoot) { seenFoot = true; toast(ui.pad ? 'LB and RB change weapon' : ui.touch ? 'Guns opens your weapons' : 'Tab: weapons. Shift: shift lock'); }
+    player.enter(best.x, best.z, yaw, Math.max(ground(best.x, best.z), p.y - .1) + .06); view.yaw = yaw; view.pitch = -.14; body.add('foot'); sound.burst(.4, 700, .12); hud(); if (!seenFoot) { seenFoot = true; toast(ui.pad ? 'LB and RB change weapon' : ui.touch ? 'Guns opens your weapons' : ui.track ? 'X: shoot. Arrow keys: look. Tab: weapons' : 'Tab: weapons. Shift: shift lock'); }
   }
   const K = (key, btn, tap) => ui.pad ? `${btn}:` : ui.touch ? tap : `${key}:`; let seenFoot = false;
 
@@ -247,7 +259,7 @@ async function boot(saved) {
   let yelpT = 0; function scare(x, z, r, sec = 6, traffic_ = false) { let n = 0; for (const p of people.list) if (p.role !== 'cop' && p.state === 'walk' && Math.hypot(p.x - x, p.z - z) < r) { if (!p.panic) n++; people.fright(p, x, z, sec); } if (n && clock > yelpT) { yelpT = clock + .5; sound.yelp(Math.min(.3, .08 + n * .04), timeScale); } if (traffic_) for (const c of traffic.cars) if (c.state === 'drive' && Math.hypot(c.p1.x - x, c.p1.z - z) < r) c.flee = Math.max(c.flee, 4); return n; }
   const hurtPed = (p, dmg, d, force, y) => { const dead = people.hurt(p, dmg, d.x, d.z, force, y); if (p.role === 'cop') crime(dead ? 4 : 1); else crime(dead ? 1.5 : .35); if (dead) { down++; hud(); } const D = p.state === 'down'; scare(D ? p.p1.x : p.x, D ? p.p1.z : p.z, dead ? 32 : 22, 9); sound.yelp(.3, timeScale); return dead; };
   /* From the driver's seat: a mouse aims where it points; thumbs and sticks get the nearest target in view */
-  const small = () => SMALL.includes(arms.gun), byThumb = () => (ui.touch || ui.pad) && !shiftLock;
+  const small = () => SMALL.includes(arms.gun), byThumb = () => (ui.touch || ui.pad || keyFire) && !shiftLock; // the X key has no pointer, so it aims by itself too
   function carAim() {
     const o = car.body.translation(), c = camera.position; camera.getWorldDirection(eyeDir);
     if (byThumb()) {
@@ -351,8 +363,9 @@ async function boot(saved) {
         const z = camera.fov / 60; if (foot || shiftLock) { view.yaw -= gp.lx * Math.abs(gp.lx) ** .5 * dt * 3.4 * z; view.pitch = clamp(view.pitch - gp.ly * Math.abs(gp.ly) ** .5 * dt * 2.3 * z, -1.15, 1.1); } else if (gp.lx || gp.ly) { look.yaw = -gp.lx * 2.4; look.pitch = clamp(gp.ly * .7, -.25, .9); look.t = .25; }
       }
     })();
-    // Thumbs are less exact than a mouse, so aiming leans gently towards whoever is nearest the crosshair
-    if (foot && free && (ui.touch || ui.pad) && (aiming || touch.fire) && arms.def.muzzle && arms.gun !== 'toy') { let bk = .17, by = 0, bp = 0; const c = camera.position; for (const q of people.list) if (q.state === 'walk') { const dx = q.x - c.x, dz = q.z - c.z, d = Math.hypot(dx, dz); if (d < 1.5 || d > 38) continue; const y = wrap(Math.atan2(dx, dz) - view.yaw), pt = Math.atan2(q.y + 1.35 - c.y, d) - view.pitch, k = Math.hypot(y, pt * .7) * (q.role === 'cop' ? .7 : 1); if (k < bk) { bk = k; by = y; bp = pt; } } if (bk < .17) { const k = ease(ui.touch ? 5 : 4, dt); view.yaw += by * k; view.pitch += bp * k; } }
+    if (arrows.size) { const on = k => arrows.has('Arrow' + k) ? 1 : 0, z = camera.fov / 60 * dt * (.55 + 1.75 * Math.min(1, (arrowT += dt) / .35)) * (aiming ? .6 : 1); view.yaw += (on('Left') - on('Right')) * z; view.pitch = clamp(view.pitch + (on('Up') - on('Down')) * z * .6, -1.15, 1.1); } else arrowT = 0; // slow at first, for small corrections
+    // Thumbs and trackpads are less exact than a mouse, so aiming leans gently towards whoever is nearest the crosshair
+    if (foot && free && (ui.touch || ui.pad || ui.track) && (aiming || touch.fire || trigger) && arms.def.muzzle && arms.gun !== 'toy') { let bk = .17, by = 0, bp = 0; const c = camera.position; for (const q of people.list) if (q.state === 'walk') { const dx = q.x - c.x, dz = q.z - c.z, d = Math.hypot(dx, dz); if (d < 1.5 || d > 38) continue; const y = wrap(Math.atan2(dx, dz) - view.yaw), pt = Math.atan2(q.y + 1.35 - c.y, d) - view.pitch, k = Math.hypot(y, pt * .7) * (q.role === 'cop' ? .7 : 1); if (k < bk) { bk = k; by = y; bp = pt; } } if (bk < .17) { const k = ease(ui.touch ? 5 : 4, dt); view.yaw += by * k; view.pitch += bp * k; } }
 
     boostT -= sdt; if ((gunsT += dt) > 12) { gunsT = 0; const n = GUNS.reduce((a, g) => a + (g.id !== 'pistol' && arms.own[g.id]?.mag !== undefined ? arms.own[g.id].mag + arms.own[g.id].left : 0), 0); if (n !== gunsWas) { gunsWas = n; garage.save(); } } // spent rounds are remembered too
     arms.wait -= sdt; if (arms.reload > 0 && (arms.reload -= sdt) <= 0) { const o = arms.own[arms.gun], n = Math.min(arms.def.mag - o.mag, o.left); o.mag += n; o.left -= n; sound.click(1600); ammo(); }
@@ -485,6 +498,7 @@ async function boot(saved) {
     sound.update(playing && !foot ? clamp(rpm, .1, 1.1) : .06, input.throttle > 0 ? 1 : 0, sliding ? clamp(Math.abs(car.slip) / 8 + .2, 0, 1) : 0, k, timeScale, foot ? clamp(1 - carD / 25, 0, 1) * .5 : 1);
     $('kmh').textContent = Math.round(kmh); $('needle').style.strokeDashoffset = 100 - clamp(kmh / Math.max(140, ride.top), 0, 1) * 75; $('hp').style.width = clamp(player.hp, 0, 100) + '%'; const near = foot && free && !player.dead ? carNear() : null; const offer = foot && free && !toyList ? garage.offer : null, till = foot && free && !offer && garage.tills.find(r => r.step === 'open' && shopAt(player.x, player.z) === r.s), E_ = K('E', 'Y', 'Tap:'), desk = foot && free && !toyList && !offer ? counter() : null; const pm = who().pos, atDen = free && !toyList && !offer && pm.x > den.x - 6 && pm.x < den.x + 15.5 && Math.abs(pm.z - den.z) < (pm.x > den.x + 6.5 ? 4.2 : 7) && (foot || Math.abs(car.speed) < 14); const msg = atDen ? `${K('E', 'Y', 'Tap:')} customize your car` : desk ? `${E_} ${WHAT[desk.type]}` : offer ? (garage.owned.has(offer.id) ? `${E_} hold ${offer.name}` : `${E_} buy ${offer.name}, $${offer.price}`) + ` (${offer.top} km/h)` : near && !desk ? `${K('F', 'Y', 'Tap:')} ${nearWord(near)}` : till ? 'Aim a gun at the clerk to rob the till' : garage.shut(pm) || ''; if (msg) $('prompt').textContent = msg; $('prompt').classList.toggle('on', !!msg); act = atDen ? 'garage' : offer || desk ? 'use' : near ? 'car' : ''; body.toggle('canact', !!act); if (!aiming) $('aim').classList.remove('on'); $('pain').style.opacity = post ? 0 : lens.uniforms.pain.value;
     const bb = garage.bubble || net.others().filter(r => r.say && r.mode !== 9 && r.pos.distanceTo(camera.position) < 45).map(r => ({ text: r.say, who: { state: 'walk', x: r.pos.x, y: r.pos.y + .55, z: r.pos.z } }))[0]; let shown_ = false; if (bb && bb.who.state === 'walk') { tmp.set(bb.who.x, bb.who.y + 2.05, bb.who.z).project(camera); if (tmp.z < 1 && Math.abs(tmp.x) < 1.3) { shown_ = true; if ($('say').textContent !== bb.text) $('say').textContent = bb.text; $('say').style.transform = `translate(-50%,-100%) translate(${((clamp(tmp.x, -.75, .75) + 1) / 2 * box.w).toFixed(1)}px,${((1 - clamp(tmp.y, -.7, .72)) / 2 * box.h).toFixed(1)}px)`; } } $('say').classList.toggle('on', shown_); if (arms.reload > 0) ammo();
+    fired = trigger; if (drop) trigger = drop = false;
     if ((mapT -= dt) < 0 && playing) { mapT = .05; drawMap(me, foot ? view.yaw : camYaw); } if (toastT > 0 && (toastT -= dt) <= 0) $('toast').classList.remove('on');
   }
 

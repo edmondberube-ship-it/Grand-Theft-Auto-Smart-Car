@@ -28,7 +28,7 @@ The game needs an internet connection, because it loads Three.js and Rapier from
 
 ## Controls
 
-Open **How to play** on the start screen. It shows the controls for your keyboard, touch screen or controller.
+Open **How to play** on the start screen. It shows the controls for your mouse, trackpad, touch screen or controller. MacBooks start with the trackpad controls; you can change this in **Settings**.
 
 ## Weapon credits
 
