@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { pickups, ground } from './world.js';
 export const GUNS = [
   { id: 'fist', name: 'Fists', grip: null, dmg: 34, wait: .36, auto: true },
-  { id: 'pistol', name: 'Glock 18C', grip: 'aim1', dmg: 28, wait: .085, auto: true, spread: .013, mag: 17, more: 68, range: 90, kick: .009, muzzle: [0, .042, .15], big: 1 },
+  { id: 'pistol', name: 'Glock 18C', grip: 'aim1', dmg: 28, wait: .1, spread: .013, mag: 17, more: 68, range: 90, kick: .009, muzzle: [0, .042, .15], big: 1 },
   { id: 'revolver', name: 'Python revolver', grip: 'aim1', dmg: 80, wait: .5, spread: .007, mag: 6, more: 24, range: 110, kick: .035, muzzle: [0, .048, .245], big: 1.4 },
   { id: 'smg', name: 'MP5', grip: 'aimL', dmg: 20, wait: .07, auto: true, spread: .026, mag: 32, more: 128, range: 70, kick: .008, muzzle: [0, .033, .395], big: .9 },
   { id: 'shotgun', name: '870 shotgun', grip: 'aimL', dmg: 19, wait: .8, spread: .055, pellets: 9, mag: 6, more: 24, range: 38, kick: .05, muzzle: [0, .046, .69], big: 1.8 },

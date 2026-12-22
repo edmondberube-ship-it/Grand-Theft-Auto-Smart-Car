@@ -63,7 +63,7 @@ export function createPhysics(R) {
     return { ...p, body: b, hit: false };
   });
 
-  const car = { body, v, wheels, steer: 0, speed: 0, air: 0, grounded: 4, slip: 0, spin: [0, 0, 0, 0], drop: [0, 0, 0, 0], flipped: 0, wet: 0, impact: 0, hits: 0, jump: null, crash: 0, jolt: 0, crashV: { x: 0, z: 0 }, spec: { top: MAX_KMH, power: 1, grip: 1 } };
+  const car = { body, v, wheels, steer: 0, hold: 0, speed: 0, air: 0, grounded: 4, slip: 0, spin: [0, 0, 0, 0], drop: [0, 0, 0, 0], flipped: 0, wet: 0, impact: 0, hits: 0, jump: null, crash: 0, jolt: 0, crashV: { x: 0, z: 0 }, spec: { top: MAX_KMH, power: 1, grip: 1 } };
   /* Things that give way to a car instead of stopping it. min: how fast (m/s) it takes; k: how much speed it costs.
      Posts, trees and fences tip over; rocks, benches and stalls are shoved along as loose objects. */
   const GIVES = { lamp: { min: 5.5, k: .11 }, signal: { min: 5.5, k: .16 }, parklamp: { min: 5, k: .08 }, hydrant: { min: 5, k: .1 }, mailbox: { min: 5, k: .08 }, tree: { min: 4.5, k: .1 }, bigtree: { min: 6, k: .2 },
@@ -95,7 +95,7 @@ export function createPhysics(R) {
   function place(x, z, yaw, lift = .1) {
     body.setTranslation({ x, y: ground(x, z) + lift, z }, true); body.setRotation(quat(yaw), true);
     body.setLinvel({ x: 0, y: 0, z: 0 }, true); body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-    car.steer = car.air = car.flipped = car.wet = 0; takeoff = null; lastVel = { x: 0, y: 0, z: 0 }; car.jolt = car.crash = 0;
+    car.steer = car.hold = car.air = car.flipped = car.wet = 0; takeoff = null; lastVel = { x: 0, y: 0, z: 0 }; car.jolt = car.crash = 0;
   }
   function respawn() { // nearest road, facing the way the car was pointing
     const p = body.translation(), f = dir(0, 0, 1), n = nearestRoad(p.x, p.z).p, s = Math.sign(f.x * n.tx + f.z * n.tz) || 1;
@@ -116,9 +116,13 @@ export function createPhysics(R) {
     const fwd = vel.x * f.x + vel.y * f.y + vel.z * f.z, lat = vel.x * side.x + vel.y * side.y + vel.z * side.z, kmh = Math.abs(fwd) * 3.6;
     car.speed = fwd * 3.6; car.slip = lat;
     const ctl = input.ctl || 0; // slow motion: quicker steering, more lock, more grip and a helping hand round the bend
-    const lock = (.58 / (1 + (kmh / 48) ** 1.5) + .035) * (1 + .9 * ctl), target = input.steer * lock;
-    car.steer += (target - car.steer) * Math.min(1, DT * (9 + 46 * ctl));
-    if (ctl > .05 && car.grounded > 1 && Math.abs(fwd) > 2) { const a = body.angvel(), want = car.steer * fwd * .62, t = Math.max(-9, Math.min(9, (want - (a.x * up.x + a.y * up.y + a.z * up.z)) * 7)) * 700 * ctl * DT; body.applyTorqueImpulse({ x: up.x * t, y: up.y * t, z: up.z * t }, true); const g = -lat * 820 * 2.2 * ctl * DT * (input.handbrake ? .3 : 1); body.applyImpulse({ x: side.x * g, y: 0, z: side.z * g }, true); }
+    // At speed a tap only nudges the car, for changing lanes. Holding the turn digs in: more lock, more grip and a little less speed, so street corners can be made
+    const fast = Math.min(1, Math.max(0, (kmh - 45) / 50)), same = Math.abs(input.steer) > .55 && input.steer * (car.hold || input.steer) > 0; car.hold = same ? Math.sign(input.steer) * Math.min(1, Math.abs(car.hold) + DT / .36) : car.hold * (1 - Math.min(1, DT * 9)); if (!same && Math.abs(car.hold) < .05) car.hold = 0;
+    const dig = input.throttle < -.1 && fwd < 0 ? 0 : fast * car.hold ** 2, help = Math.max(ctl, dig);
+    const lock = (.58 / (1 + (kmh / 48) ** 1.5) + .035) * (1 + Math.max(.9 * ctl, 1.35 * dig)), target = input.steer * lock;
+    car.steer += (target - car.steer) * Math.min(1, DT * (9 + 46 * ctl + 9 * fast));
+    if (help > .05 && car.grounded > 1 && Math.abs(fwd) > 2) { const a = body.angvel(), side_ = dig > .05 && !input.handbrake && fwd > 6 ? Math.atan2(lat, fwd) : 0, most = 60 / Math.max(8, Math.abs(fwd)), want = (dig > ctl ? Math.max(-most, Math.min(most, car.steer * fwd * .62)) : car.steer * fwd * .62) + side_ * 5, t = Math.max(-9 - 16 * dig, Math.min(9 + 16 * dig, (want - (a.x * up.x + a.y * up.y + a.z * up.z)) * 7)) * 700 * help * DT; body.applyTorqueImpulse({ x: up.x * t, y: up.y * t, z: up.z * t }, true); const g = -lat * 820 * (2.2 * ctl + 5 * dig) * DT * (input.handbrake ? .3 : 1); body.applyImpulse({ x: side.x * g, y: 0, z: side.z * g }, true); }
+    if (dig > .05 && car.grounded > 1 && kmh > 75) { const d = -Math.sign(fwd) * Math.abs(input.steer) * dig * Math.min(1, (kmh - 75) / 60) * 17 * 820 * DT; body.applyImpulse({ x: f.x * d, y: 0, z: f.z * d }, true); } // hard cornering costs speed
     let force = 0, brake = 0;
     if (input.throttle > 0) { if (fwd < -1) brake = 34; else force = input.throttle * 6400 * car.spec.power * Math.max(0, 1 - (kmh / car.spec.top) ** 2); }
     else if (input.throttle < 0) { if (fwd > 1.5) brake = 34; else force = input.throttle * 3600 * Math.max(0, 1 - kmh / 38); }
@@ -128,7 +132,7 @@ export function createPhysics(R) {
       v.setWheelSteering(i, front ? car.steer : 0);
       v.setWheelEngineForce(i, input.handbrake && !front ? 0 : force * (front ? .4 : .6) / 2);
       v.setWheelBrake(i, input.handbrake && !front ? 26 : brake * (front ? 1 : .7));
-      v.setWheelFrictionSlip(i, (front ? 2.1 : input.handbrake ? .95 : 2.05) * car.spec.grip * (1 + .4 * ctl));
+      v.setWheelFrictionSlip(i, (front ? 2.1 : input.handbrake ? .95 : 2.05) * car.spec.grip * (1 + Math.max(.4 * ctl, .5 * dig)));
     }
     v.updateVehicle(DT, R.QueryFilterFlags.EXCLUDE_SENSORS, 0xffff0035, c => c.parent()?.handle !== body.handle);
     let g = 0;
