@@ -23,8 +23,14 @@ The game needs an internet connection, because it loads Three.js and Rapier from
 | | On Claude | On GitHub Pages or your computer |
 |---|---|---|
 | Driving, police, shops, weapons, garage | Yes | Yes |
-| Play with friends and chat | Yes | No, it uses Claude's rooms |
+| Play with friends and chat | Yes, for people who can open it there | Yes, for everyone. No account needed |
 | Your car saved to your account | Yes | No, only in the browser |
+
+## Playing with friends
+
+One person taps **Play with friends**, then **Create a room**, and gives the code to the others. Everyone has to use the same version: the web version and the Claude version have separate rooms.
+
+In the web version the players' browsers connect directly to each other ([PeerJS](https://peerjs.com), WebRTC). This means players in a room can technically see each other's IP address, so only share a code with people you know. Some school or work networks block this.
 
 ## Controls
 

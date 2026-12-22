@@ -8,11 +8,13 @@ import { MENU, STANDARD, valid } from './garage.js';
 import { TOYS } from './shops.js';
 import { makeRider } from './rides.js';
 import { ground, onLand, spawn } from './world.js';
+import { joinRoom } from './p2p.js';
 
 const COLOURS = [0xe2452f, 0x2f7de0, 0xf3b92e, 0x3fae5a, 0xa04fd0, 0xf07aa8, 0x18a5a5, 0xf08a24], MAX = 7, LAG = .13;
 const num = (v, lo, hi, d = 0) => typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d, r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000;
 const clean = s => String(s ?? '').replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 14);
 export const makeCode = () => Array.from({ length: 5 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 31)]).join('');
+export const WEB = 'web'; // the reason that sends people to the web version
 export const cleanCode = s => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
 // One chat line: plain text, no control characters or invisible direction marks
 export const cleanLine = s => String(s ?? '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
@@ -54,8 +56,11 @@ r.car ??= rider.make(); const key = r.toyNo + '|' + r.lookS; if (key !== r.look)
     // Resolves to '' when it worked, or to the reason it did not
     async join(code, name) {
       code = cleanCode(code); if (code.length < 3) return 'Codes have at least 3 letters'; N.leave(); N.name = clean(name) || 'Player'; let why = '';
-      try { const wait = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('slow')), ms))]); api ??= window.claude?.use ? await wait(window.claude.use('room'), 20000) : null; if (!api) why = 'Multiplayer needs you to be signed in to Claude, with the game shared with you'; else room = await wait(api.join('smart-' + code.toLowerCase()), 12000); }
-      catch (e) { room = null; why = e?.code === 'not_permitted' || e?.code === 'not_granted' ? 'This account can’t play together here. The owner needs to invite you to the game' : e?.code === 'limit_reached' ? 'Too many rooms are open. Try again in a moment' : 'Could not connect. Check your internet and try again'; }
+      // Inside Claude the game uses Claude's own rooms, because pages there can't reach each other. Everywhere else players connect directly, without any account.
+      try {
+        const wait = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('slow')), ms))]);
+        if (window.claude?.use) { api ??= await wait(window.claude.use('room'), 20000); if (!api) return WEB; room = await wait(api.join('smart-' + code.toLowerCase()), 12000); } else room = await joinRoom(code.toLowerCase());
+      } catch (e) { room = null; why = { not_permitted: WEB, not_granted: WEB, limit_reached: 'Too many rooms are open. Try again in a moment', full: 'This room is full. Eight people can play together', blocked: 'Your internet blocks playing together. Try another Wi-Fi or a phone hotspot' }[e?.code] ?? 'Could not connect. Check your internet and try again'; }
       if (!room) return why; Object.assign(N, { on: true, code, live: true, kills: 0 }); events = []; lines = []; off = [room.onPeers(onPeers, () => { N.live = false; N.onChange?.('lost'); })]; N.onChange?.('start'); return '';
     },
     leave() { for (const f of off) try { f(); } catch { /* already gone */ } off = []; try { room?.leave(); } catch { /* already gone */ } room = null; for (const id of [...list.keys()]) drop(id); if (N.on) { N.on = false; N.code = ''; N.onChange?.('end'); } },
