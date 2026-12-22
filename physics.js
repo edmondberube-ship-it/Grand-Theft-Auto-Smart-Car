@@ -20,9 +20,9 @@ export function createPhysics(R) {
   const solid = (d, x, y, z, f = .8) => world.createCollider(d.setTranslation(x, y, z).setFriction(f));
   solid(R.ColliderDesc.cuboid(EDGE_X, 2, EDGE_Z), 0, -2, 0, .9);
   for (const b of blocks) solid(R.ColliderDesc.cuboid((b.x1 - b.x0) / 2, .5, (b.z1 - b.z0) / 2), (b.x0 + b.x1) / 2, CURB - .5, (b.z0 + b.z1) / 2, .9).setCollisionGroups(0x0020ffff); // kerbs have their own group so traffic tyres can roll over corners
-  for (const b of boxes) if (!b.ramp) solid(R.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2), b.x, CURB + (b.y0 || 0) + b.h / 2, b.z, .2);
+  for (const b of boxes) if (!b.ramp) { b.col = solid(R.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2), b.x, CURB + (b.y0 || 0) + b.h / 2, b.z, .2); if (b.f?.fence) b.col.setCollisionGroups(0x0040ffff); } // shots pass between the bars
   for (const d of discs) if (!d.pond) d.col = solid(R.ColliderDesc.cylinder(d.h / 2, d.r), d.x, CURB + d.h / 2, d.z, .2);
-  for (const s of [-1, 1]) { solid(R.ColliderDesc.cuboid(EDGE_X, .6, .06), 0, CURB + .6, s * (EDGE_Z - .7), .2); solid(R.ColliderDesc.cuboid(.06, .6, EDGE_Z), s * (EDGE_X - .7), CURB + .6, 0, .2); }
+  for (const s of [-1, 1]) { solid(R.ColliderDesc.cuboid(EDGE_X, .6, .06), 0, CURB + .6, s * (EDGE_Z - .1), .2); solid(R.ColliderDesc.cuboid(.06, .6, EDGE_Z), s * (EDGE_X - .1), CURB + .6, 0, .2); }
   for (const r of ramps) {
     const w = r.W / 2, l = r.L / 2;
     const p = new Float32Array([-w, -.6, -l, w, -.6, -l, -w, 0, -l, w, 0, -l, -w, -.6, l, w, -.6, l, -w, r.H, l, w, r.H, l]);
@@ -55,19 +55,39 @@ export function createPhysics(R) {
     return { ...p, body: b, hit: false };
   });
 
-  const car = { body, v, wheels, steer: 0, speed: 0, air: 0, grounded: 4, slip: 0, spin: [0, 0, 0, 0], drop: [0, 0, 0, 0], flipped: 0, wet: 0, impact: 0, hits: 0, jump: null, spec: { top: MAX_KMH, power: 1, grip: 1 } };
-  /* Lamp posts, traffic lights, hydrants and mailboxes snap off when a car hits them hard enough */
-  const felled = [], movers = []; // movers(): other cars that can knock them down
-  function knock(i, dx, dz, mine) { const f = poles[i]; if (!f || f.down) return; f.down = true; f.when = 0; f.disc.gone = true; f.disc.col.setEnabled(false); felled.push({ f, i, dx, dz, mine }); }
-  function mow(b, mine) { const v = b.linvel(), sp = Math.hypot(v.x, v.z); if (sp < 5.5) return; const p = b.translation(); if (p.y > 1.4) return; const q = b.rotation(), fx = 2 * (q.x * q.z + q.w * q.y), fz = 1 - 2 * (q.x * q.x + q.y * q.y); for (let i = 0; i < poles.length; i++) { const f = poles[i]; if (f.down) continue; const dx = f.x - p.x, dz = f.z - p.z; if (dx * dx + dz * dz > 9) continue; const al = dx * fx + dz * fz, si = dx * fz - dz * fx, reach = sp * DT * 3 + .12 + f.disc.r; if (Math.abs(si) < .8 + reach * .6 && Math.abs(al) < 1.42 + reach && dx * v.x + dz * v.z > 0) { knock(i, v.x / sp, v.z / sp, mine); const k = b.mass() * (f.type === 'signal' ? .16 : .11); b.applyImpulse({ x: -v.x * k, y: 0, z: -v.z * k }, true); } } }
-  function mend(eye, land) { for (const f of poles) if (f.down && (!eye || (f.when += 1 / 60) > 60 && Math.hypot(f.x - eye.x, f.z - eye.z) > 110)) { f.down = false; f.disc.gone = false; f.disc.col.setEnabled(true); land.raise(f); } }
+  const car = { body, v, wheels, steer: 0, speed: 0, air: 0, grounded: 4, slip: 0, spin: [0, 0, 0, 0], drop: [0, 0, 0, 0], flipped: 0, wet: 0, impact: 0, hits: 0, jump: null, crash: 0, jolt: 0, crashV: { x: 0, z: 0 }, spec: { top: MAX_KMH, power: 1, grip: 1 } };
+  /* Things that give way to a car instead of stopping it. min: how fast (m/s) it takes; k: how much speed it costs.
+     Posts, trees and fences tip over; rocks, benches and stalls are shoved along as loose objects. */
+  const GIVES = { lamp: { min: 5.5, k: .11 }, signal: { min: 5.5, k: .16 }, parklamp: { min: 5, k: .08 }, hydrant: { min: 5, k: .1 }, mailbox: { min: 5, k: .08 }, tree: { min: 4.5, k: .1 }, bigtree: { min: 6, k: .2 },
+    rock: { min: 4.5, k: .2, mass: 190, box: [1.35, .6, 1], y: .5 }, planter: { min: 4.5, k: .14, mass: 110, box: [.95, .42, .95], y: .42 }, cart: { min: 4.5, k: .12, mass: 90, box: [.85, .75, 1.2], y: .78 }, newsstand: { min: 5, k: .15, mass: 120, box: [1.3, 1.25, 1], y: 1.26 }, bench: { min: 3.5, k: .06, mass: 45, box: [.86, .4, .32], y: .42 }, bikerack: { min: 3.5, k: .05, mass: 30, box: [.76, .42, .06], y: .44 } };
+  const felled = [], loose = [], movers = [], PC = 8, near = new Map(), pk = (i, j) => i * 4096 + j; // movers(): other cars that can knock them down
+  poles.forEach((f, n) => { const m = 3.6; for (let i = Math.floor((f.x - m) / PC); i <= Math.floor((f.x + m) / PC); i++) for (let j = Math.floor((f.z - m) / PC); j <= Math.floor((f.z + m) / PC); j++) { const k = pk(i, j); if (!near.has(k)) near.set(k, []); near.get(k).push(n); } });
+  function knock(i, dx, dz, mine, sp = 9) {
+    const f = poles[i]; if (!f || f.down) return; f.down = true; f.when = 0; f.disc.gone = true; f.disc.col.setEnabled(false); const g = GIVES[f.type];
+    if (g?.mass) { const s = f.s || 1, b = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(f.x, CURB + .04, f.z).setRotation(quat(f.yaw)).setLinearDamping(.35).setAngularDamping(1.1)), [hx, hy, hz] = g.box; world.createCollider(C.roundCuboid(Math.max(.02, hx * s - .05), hy * s - .05, Math.max(.02, hz * s - .05), .05).setTranslation(0, g.y * s, 0).setMass(g.mass * s).setFriction(.8).setRestitution(.1), b); const v = Math.min(22, sp * .95 + 1); b.setLinvel({ x: dx * v, y: 1.2 + sp * .1, z: dz * v }, true); b.setAngvel({ x: dz * sp * .16, y: ((i * 7) % 5 - 2) * .4, z: -dx * sp * .16 }, true); const p = b.translation(), q = b.rotation(); loose.push({ f, body: b, p0: p, q0: q, p1: p, q1: q, moved: true }); }
+    else if (f.fence) { const s = Math.sign(dx * f.nx + dz * f.nz) || 1; dx = f.nx * s; dz = f.nz * s; }
+    felled.push({ f, i, dx, dz, mine });
+  }
+  function mow(b, mine) {
+    const v = b.linvel(), sp = Math.hypot(v.x, v.z); if (sp < 2.2) return; const p = b.translation(), L = near.get(pk(Math.floor(p.x / PC), Math.floor(p.z / PC))); if (!L || p.y > 1.4) return; const q = b.rotation(), fx = 2 * (q.x * q.z + q.w * q.y), fz = 1 - 2 * (q.x * q.x + q.y * q.y), M = b.mass(); let held = false;
+    for (const i of L) {
+      const f = poles[i]; if (f.down) continue; const dx = f.x - p.x, dz = f.z - p.z; if (dx * dx + dz * dz > 14) continue;
+      if (f.fence) { // a flat panel: it goes when the car drives into it, not when it slides along it
+        const off = -(dx * f.nx + dz * f.nz), vn = v.x * f.nx + v.z * f.nz, fn = Math.abs(fx * f.nx + fz * f.nz), sn = Math.sqrt(Math.max(0, 1 - fn * fn)); if (vn * off >= 0 || Math.abs(vn) < 2.2) continue; if (Math.abs(off) > 1.42 * fn + .8 * sn + Math.abs(vn) * DT * 3 + .1 || Math.abs(dx * f.nz - dz * f.nx) > 1.5 + (.8 * fn + 1.42 * sn) * .75) continue;
+        const s = Math.sign(vn); knock(i, f.nx * s, f.nz * s, mine, sp); if (f.type === 'rail') { if (!held) { held = true; b.applyImpulse({ x: -f.nx * vn * M * .9, y: 0, z: -f.nz * vn * M * .9 }, true); } } else b.applyImpulse({ x: -v.x * M * .02, y: 0, z: -v.z * M * .02 }, true); continue; // the railing at the water takes the car's speed, so it falls in and you do not
+      }
+      const g = GIVES[f.type]; if (sp < g.min) continue; const al = dx * fx + dz * fz, si = dx * fz - dz * fx, r = g.box ? Math.max(f.disc.r || .6, .4) : f.disc.r, reach = sp * DT * 3 + .12 + r;
+      if (Math.abs(si) < .8 + (g.box ? r * .8 + .1 : reach * .6) && Math.abs(al) < 1.42 + reach && dx * v.x + dz * v.z > 0) { knock(i, v.x / sp, v.z / sp, mine, sp); b.applyImpulse({ x: -v.x * g.k * M, y: 0, z: -v.z * g.k * M }, true); }
+    }
+  }
+  function mend(eye, land) { for (const f of poles) if (f.down && (!eye || (f.when += 1 / 60) > 60 && Math.hypot(f.x - eye.x, f.z - eye.z) > 110)) { const l = loose.findIndex(o => o.f === f); if (l >= 0) { const at = loose[l].body.translation(); if (eye && Math.hypot(at.x - eye.x, at.z - eye.z) < 110) continue; world.removeRigidBody(loose[l].body); loose.splice(l, 1); } f.down = false; f.disc.gone = false; f.disc.col.setEnabled(true); land.raise(f); } }
   const before = []; // other systems that must act just before each step
   let takeoff = null, lastVel = { x: 0, y: 0, z: 0 };
 
   function place(x, z, yaw, lift = .1) {
     body.setTranslation({ x, y: ground(x, z) + lift, z }, true); body.setRotation(quat(yaw), true);
     body.setLinvel({ x: 0, y: 0, z: 0 }, true); body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-    car.steer = car.air = car.flipped = car.wet = 0; takeoff = null; lastVel = { x: 0, y: 0, z: 0 };
+    car.steer = car.air = car.flipped = car.wet = 0; takeoff = null; lastVel = { x: 0, y: 0, z: 0 }; car.jolt = car.crash = 0;
   }
   function respawn() { // nearest road, facing the way the car was pointing
     const p = body.translation(), f = dir(0, 0, 1), n = nearestRoad(p.x, p.z).p, s = Math.sign(f.x * n.tx + f.z * n.tz) || 1;
@@ -128,8 +148,10 @@ export function createPhysics(R) {
       const d = -kmh * 14 * DT; body.applyImpulse({ x: up.x * d, y: up.y * d, z: up.z * d }, true); // downforce
     }
     for (const f of before) f(); mow(body, true); for (const m of movers) m(mow);
-    world.step();
-    const n = body.linvel(); car.impact = Math.max(car.impact, Math.hypot(n.x - lastVel.x, n.y - lastVel.y, n.z - lastVel.z)); lastVel = n;
+    for (const l of loose) if (!l.body.isSleeping()) { l.p0 = l.p1; l.q0 = l.q1; }
+    const c0 = body.linvel(); world.step();
+    for (const l of loose) if (!l.body.isSleeping()) { l.p1 = l.body.translation(); l.q1 = l.body.rotation(); l.moved = true; }
+    const n = body.linvel(), jolt = Math.hypot(n.x - c0.x, n.z - c0.z); if (car.jolt < 2) car.crashV = { x: c0.x, z: c0.z }; car.jolt = car.jolt * .86 + (jolt > .4 ? jolt : 0); if (car.jolt > car.crash) car.crash = car.jolt; // a sudden stop against something that does not give car.impact = Math.max(car.impact, Math.hypot(n.x - lastVel.x, n.y - lastVel.y, n.z - lastVel.z)); lastVel = n;
     car.flipped = up.y < .35 && Math.hypot(n.x, n.y, n.z) < 1.6 ? car.flipped + DT : 0;
     car.wet = p.y < -.75 ? car.wet + DT : 0;
     if (car.flipped > .8 && p.y > -.5) { const h = dir(0, 0, 1); place(p.x, p.z, Math.atan2(h.x, h.z), .35); return 'respawn'; } // back on its wheels, right where it is
@@ -139,5 +161,5 @@ export function createPhysics(R) {
 
   place(spawn.x, spawn.z, spawn.yaw);
   const nearRoad = (x, z) => nearestRoad(x, z).d;
-  return { before, felled, movers, knock, mend, nearRoad, R, world, car, items, step, place, respawn, resetProps, countHits, dir };
+  return { before, loose, felled, movers, knock, mend, nearRoad, R, world, car, items, step, place, respawn, resetProps, countHits, dir };
 }
