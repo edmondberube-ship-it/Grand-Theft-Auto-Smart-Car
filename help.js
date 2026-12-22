@@ -26,7 +26,7 @@ const PAGES = [
   { t: 'Money, cars and police', keys: [['E', 'Buy a toy car, or open your garage'], ['G', 'Your toy cars. Throw one outside to drive it']],
     touch: [['Green button', 'Buy, get in, or open your garage'], ['Toys', 'Your toy cars. Throw one outside to drive it']],
     pad: [['Y', 'Buy a toy car, or open your garage'], ['D-pad up', 'Your toy cars. Throw one outside to drive it']],
-    more: [[['toy', 'garage'], 'Toy car shop, and your garage'], [['market'], 'Supermarkets. Aim a gun at the clerk to rob one'], [['guns', 'burger', 'clothes'], 'Guns, burgers for health, clothes'], ['Stars', 'Hide until the police give up. After five minutes they stop']] },
+    more: [[['toy', 'garage'], 'Toy car shop, and your garage'], [['market'], 'Supermarkets. Aim a gun at the clerk to rob one'], [['guns', 'burger'], 'Guns, and burgers for health'], [['hair', 'clothes'], 'Change your hair, clothes, and man or woman'], ['Stars', 'Hide until the police give up. After five minutes they stop']] },
   { t: 'Play with friends', keys: [['Enter', 'Open the chat. Enter again sends your message'], ['Esc', 'Close the chat']], touch: [['Chat', 'Under the names of your friends. Tap it to write']], pad: [['Chat', 'Click or tap it. You need a keyboard to write']],
     more: [['Start screen', 'Tap Play with friends to create a room'], ['Code', 'Give it to your friends so they can join']] },
 ];
@@ -48,7 +48,7 @@ export function makePanels({ start, playing, onClose }) {
   Object.assign(S, {
     tutorial(from) { page = 0; chosen = false; back = from || null; show('teaching'); draw(); $('tnext').focus({ preventScroll: true }); },
     settings() { show('setting'); $('sclose').focus({ preventScroll: true }); },
-    close() { const was = S.open; if (!was) return; if (was === 'teaching') seen(true); show(null); if (was === 'teaching' && back) { back = null; S.settings(); return; } back = null; onClose?.(); },
+    close() { const was = S.open; if (!was) return; S.leaving?.(was); if (was === 'teaching') seen(true); show(null); if (was === 'teaching' && back) { back = null; S.settings(); return; } back = null; onClose?.(); },
     next() { if (page < PAGES.length - 1) { page++; draw(); return; } const go = !playing() && !back; S.close(); if (go) start(); },
     prev() { if (page) { page--; draw(); } },
     // true when the key belonged to an open panel

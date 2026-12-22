@@ -5,8 +5,9 @@ export const pick = a => a[Math.floor(Math.random() * a.length)];
 export const SKIN = [0xf2c9a8, 0xe3ab82, 0xc98d62, 0x9c6844, 0x70482f], HAIR = [0x2a1c14, 0x4a2f1c, 0x7a4a24, 0xc99a52, 0x17171b, 0x9a948e];
 export const palette = (skin, hair, top, bottom) => [skin, hair, top, bottom].map(h => new THREE.Color(h));
 
-export async function loadFigures(scene, max = 180) {
-  const data = await (await fetch('./people.json')).json(), B = data.bones.length, F = B * 12, W = B * 3;
+let files = null; // read once, also for the mirror
+export async function loadFigures(scene, max = 180, only = null) {
+  files ??= Promise.all(['./people.json', './player.json'].map(async f => (await fetch(f)).json())).then(([a, b]) => { Object.assign(a.people, b); return a; }); const data = await files, B = data.bones.length, F = B * 12, W = B * 3;
   const clips = {}; for (const k in data.clips) clips[k] = { n: data.clips[k].n, m: new Float32Array(bytes(data.clips[k].m)) };
   const buf = new Float32Array(W * 4 * max), tex = new THREE.DataTexture(buf, W, max, THREE.RGBAFormat, THREE.FloatType);
   const head = `attribute vec4 aCol, aJ, aW; attribute vec2 iRow; attribute vec3 iA, iB, iC, iD; uniform highp sampler2D bones; varying vec3 vC; varying float vGlow;
@@ -19,10 +20,11 @@ export async function loadFigures(scene, max = 180) {
   const mat = patch(new THREE.MeshStandardMaterial({ roughness: .78 })), shadow = patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), true), sets = {};
   const lists = {}; for (const k in data.people) { lists[k] = data.people[k]; lists[k + '~'] = data.people[k].lod; }
   for (const k in lists) {
+    if (only && !only(k)) continue;
     const d = lists[k], g = new THREE.BufferGeometry(), P = new Int16Array(bytes(d.p)), pos = new Float32Array(P.length); for (let i = 0; i < P.length; i++) pos[i] = P[i] / 10000;
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(new Int8Array(bytes(d.nr)), v => v / 127), 3));
     g.setAttribute('aCol', new THREE.BufferAttribute(new Uint8Array(bytes(d.c)), 4, true)); g.setAttribute('aJ', new THREE.BufferAttribute(new Uint8Array(bytes(d.j)), 4)); g.setAttribute('aW', new THREE.BufferAttribute(new Uint8Array(bytes(d.w)), 4, true)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(bytes(d.i)), 1));
-    const n = k[0] === 'd' && k.startsWith('driver') ? 12 : 34, at = {}; for (const [a, s] of [['iRow', 2], ['iA', 3], ['iB', 3], ['iC', 3], ['iD', 3]]) { at[a] = new THREE.InstancedBufferAttribute(new Float32Array(n * s), s); at[a].setUsage(THREE.DynamicDrawUsage); g.setAttribute(a, at[a]); }
+    const n = /^[mf]_/.test(k) ? 12 : 34, at = {}; for (const [a, s] of [['iRow', 2], ['iA', 3], ['iB', 3], ['iC', 3], ['iD', 3]]) { at[a] = new THREE.InstancedBufferAttribute(new Float32Array(n * s), s); at[a].setUsage(THREE.DynamicDrawUsage); g.setAttribute(a, at[a]); }
     const im = new THREE.InstancedMesh(g, mat, n); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.customDepthMaterial = shadow; im.castShadow = im.receiveShadow = true; im.frustumCulled = false; im.count = 0; scene.add(im); sets[k] = { im, at, n };
   }
   let row = 0;
@@ -38,12 +40,14 @@ export async function loadFigures(scene, max = 180) {
   const hold = {}; for (const k in data.grip) hold[k] = M4(clips[k].m, handR * 12).invert().multiply(new THREE.Matrix4().makeTranslation(...data.grip[k])); // gun relative to the right hand
   // Read a clip at a position given in frames, blending neighbouring frames so slow motion stays smooth
   const mixIn = (clip, f, loop, weight, o, first) => { const c = clips[clip], n = c.n, i = Math.floor(f), t = f - i, a = (loop ? ((i % n) + n) % n : Math.min(n - 1, Math.max(0, i))) * F, b = (loop ? (((i + 1) % n) + n) % n : Math.min(n - 1, Math.max(0, i + 1))) * F; for (let j = 0; j < F; j++) { const v = (c.m[a + j] * (1 - t) + c.m[b + j] * t) * weight; buf[o + j] = first ? v : buf[o + j] + v; } };
-  return {
+  const put = (s, matrix, pal, glow, r) => { if (!s) return; const i = s.im.count; if (i >= s.n) return; s.im.count++; s.im.setMatrixAt(i, matrix); s.at.iRow.setXY(i, r, glow); ['iA', 'iB', 'iC', 'iD'].forEach((a, j) => s.at[a].setXYZ(i, pal[j].r, pal[j].g, pal[j].b)); };
+  const S = {
     stride: data.stride, near: 1, frames: k => clips[k].n, kinds: ['man', 'woman', 'dress', 'dad', 'teen', 'tourist'],
     begin() { row = 0; for (const k in sets) sets[k].im.count = 0; },
     // poses: [[clip, position 0..1 (loops) or frame, weight], ...]
     add(kind, matrix, pal, glow, poses, over, far, twist) {
-      const s = sets[far ? kind + '~' : kind], i = s.im.count; if (i >= s.n || row >= max) return; s.im.count++; s.im.setMatrixAt(i, matrix); s.at.iRow.setXY(i, row, glow); ['iA', 'iB', 'iC', 'iD'].forEach((a, j) => s.at[a].setXYZ(i, pal[j].r, pal[j].g, pal[j].b));
+      if (Array.isArray(kind)) { const r = S.add(kind[0], matrix, pal, glow, poses, over, far, twist); if (r !== undefined) for (let j = 1; j < kind.length; j++) put(sets[far ? kind[j] + '~' : kind[j]], matrix, pal, glow, r); return r; } // a player: several pieces moved by the same bones
+      const s = sets[far ? kind + '~' : kind], i = s.im.count; if (i >= s.n || row >= max) return; put(s, matrix, pal, glow, row);
       let first = true; for (const [c, p, w, still] of poses) if (w > .001) { mixIn(c, still ? p : p * clips[c].n, !still, w, row * W * 4, first); first = false; }
       if (twist) { const o = row * W * 4, c = Math.cos(twist), s_ = Math.sin(twist); for (let k = 0; k < B; k++) if (!upper[k]) for (let j = 0; j < 4; j++) { const q = o + k * 12 + j, x = buf[q], z = buf[q + 8]; buf[q] = c * x + s_ * z; buf[q + 8] = c * z - s_ * x; } } // legs run one way while the body faces another
       if (over) for (const [c, p, w, loop, pitch, turn, lean] of over) if (w > .001) overlay(row * W * 4, c, loop ? p * clips[c].n : p, loop, w, pitch || 0, turn, lean);
@@ -53,6 +57,7 @@ export async function loadFigures(scene, max = 180) {
     gun(r, matrix, grip, out) { return out.copy(matrix).multiply(M4(buf, r * W * 4 + handR * 12)).multiply(hold[grip]); },
     end() { tex.needsUpdate = true; for (const k in sets) { const s = sets[k]; s.im.visible = s.im.count > 0; if (!s.im.count) continue; s.im.instanceMatrix.needsUpdate = true; for (const a in s.at) s.at[a].needsUpdate = true; } },
   };
+  return S;
 }
 const seat = new THREE.Matrix4(), seatOff = new THREE.Matrix4().makeTranslation(.36, 0, 0);
 const lean = new THREE.Matrix4().makeTranslation(0, .6, -.17).multiply(new THREE.Matrix4().makeRotationX(.42)).multiply(new THREE.Matrix4().makeRotationZ(-.16)).multiply(new THREE.Matrix4().makeTranslation(0, -.6, .17));

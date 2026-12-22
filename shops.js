@@ -5,7 +5,7 @@ import { shops, inside, shopAt, ground, push, onLand } from './world.js';
 import { AXLE, TRACK, WHEEL_R } from './physics.js';
 import { pick } from './figures.js';
 import { GUNS, byId } from './weapons.js';
-import { OUTFIT } from './store.js';
+import { OUTFIT, tidy } from './look.js';
 import { makeDresser, makeSaves, STANDARD, MENU, valid, priceOf } from './garage.js';
 
 // top km/h, power and grip compare with the standard car
@@ -62,15 +62,17 @@ export function makeShops(scene, kit, model, people, phys, fx, sound, police, ca
   for (const [i, s] of shops.entries()) { // people behind the counters, and a customer in most shops
     if (s.type === 'guns') { staff(s, -.4, -3.85, 0, { kind: i % 2 ? 'dad' : 'man', shirt: 0x56602f, pants: 0x2a2c26, job: 'seller' }); staff(s, 4.1, .6, Math.PI / 2, { kind: 'tourist', shirt: 0x8a6a3c, job: 'shopper' }); }
     if (s.type === 'burger') { staff(s, -1.6, -2.5, 0, { kind: i % 2 ? 'teen' : 'woman', shirt: 0xc4281a, pants: 0x1c1d21, job: 'seller' }); staff(s, 2.4, -2.6, .3, { kind: 'man', shirt: 0xc4281a, pants: 0x1c1d21, job: 'seller' }); staff(s, 1.5, -.35, Math.PI, { kind: 'teen', shirt: 0x3f7d57, job: 'shopper' }); }
+    if (s.type === 'hair') { staff(s, 4.1, -4.65, 0, { kind: 'woman', shirt: 0x147072, pants: 0x17181c, job: 'seller' }); staff(s, 3.45, .1, Math.PI / 2, { kind: 'dad', shirt: 0x147072, pants: 0x17181c, job: 'seller' }); staff(s, -2.6, 2.6, -Math.PI / 2, { kind: 'woman', shirt: 0xd9b08c, job: 'shopper' }); }
     if (s.type === 'clothes') { staff(s, 4.2, -4.4, 0, { kind: 'woman', shirt: 0x2a2438, pants: 0x17181c, job: 'seller' }); staff(s, -3.0, -1.0, 0, { kind: 'dress', shirt: 0xe88fa5, job: 'shopper' }); }
   }
   const tills = shops.filter(s => s.type === 'market').map((s, i) => { const clerk = staff(s, 6.4, 2.75, 0, { kind: i ? 'woman' : 'man', shirt: i ? 0xb02a20 : 0x1d7a3c, job: 'clerk' }); staff(s, -5.2, -1.4, Math.PI / 2, { kind: i ? 'tourist' : 'dress', shirt: i ? 0x5b7fb5 : 0xe88fa5, job: 'shopper' }); staff(s, 2.6, -3.4, -Math.PI / 2, { kind: i ? 'dress' : 'dad', shirt: i ? 0x8a5fa8 : 0x9aa0a6, job: 'shopper' }); const [dx, dz] = inside(s, s.door, s.d / 2 - .15), door = mk('shutter'); door.position.set(dx, 2.75, dz); door.rotation.y = s.yaw; door.visible = false; scene.add(door);
     const wall = phys.world.createCollider(phys.R.ColliderDesc.cuboid(1, 1.3, .12).setTranslation(dx, 1.45, dz)); wall.setEnabled(false); return { s, clerk, door, wall, closed: 0, drop: 0, step: 'open', t: 0, pointed: 0 }; });
 
-  const S = { outfit: { ...OUTFIT }, view: 1, cash: 0, hot: 0, mycar: { ...STANDARD }, bought: new Set(), owned: new Set(['mine']), sel: 'mine', driving: TOYS[0], drops, tills, show, bubble: null, offer: null, grow: 1, flying: null };
-  const save = makeSaves(() => ({ cash: S.cash - S.hot, owned: [...S.owned], look: S.mycar, bought: [...S.bought], guns: Object.fromEntries(GUNS.filter(g => g.mag && g.id !== 'pistol' && arms.own[g.id]).map(g => [g.id, arms.own[g.id].mag + arms.own[g.id].left])), outfit: S.outfit }), d => {
+  const S = { outfit: { ...OUTFIT }, wardrobe: new Set(), view: 1, cash: 0, hot: 0, mycar: { ...STANDARD }, bought: new Set(), owned: new Set(['mine']), sel: 'mine', driving: TOYS[0], drops, tills, show, bubble: null, offer: null, grow: 1, flying: null };
+  const save = makeSaves(() => ({ cash: S.cash - S.hot, owned: [...S.owned], look: S.mycar, bought: [...S.bought], guns: Object.fromEntries(GUNS.filter(g => g.mag && g.id !== 'pistol' && arms.own[g.id]).map(g => [g.id, arms.own[g.id].mag + arms.own[g.id].left])), outfit: S.outfit, wardrobe: [...S.wardrobe] }), d => {
+    if (Array.isArray(d.wardrobe)) for (const w of d.wardrobe.slice(0, 80)) if (typeof w === 'string' && w.length < 24) S.wardrobe.add(w);
     if (d.guns && typeof d.guns === 'object') for (const g of GUNS) { const n = d.guns[g.id]; if (g.mag && g.id !== 'pistol' && Number.isFinite(n) && !arms.own[g.id]) { const all = Math.max(0, Math.min(9999, n | 0)), mag = Math.min(g.mag, all); arms.own[g.id] = { mag, left: all - mag }; } }
-    if (d.outfit && typeof d.outfit === 'object') for (const k in OUTFIT) if (Number.isInteger(d.outfit[k]) && d.outfit[k] >= 0 && d.outfit[k] <= 0xffffff) S.outfit[k] = d.outfit[k];
+    S.outfit = tidy(d.outfit, S.outfit);
     S.cash = Math.max(0, d.cash | 0); S.hot = 0; if (Array.isArray(d.owned)) for (const k of d.owned) if (toyById[k] && !toyById[k].stolen) S.owned.add(k); if (Array.isArray(d.bought)) for (const b of d.bought) if (typeof b === 'string' && valid(...b.split(':'))) S.bought.add(b);
     if (d.look) for (const m of MENU) if (typeof d.look[m.id] === 'string' && valid(m.id, d.look[m.id])) S.mycar[m.id] = d.look[m.id]; if (S.driving.mine) become(S.driving); S.onLoad?.();
   });
