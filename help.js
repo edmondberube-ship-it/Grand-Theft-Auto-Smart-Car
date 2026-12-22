@@ -14,14 +14,14 @@ const PAGES = [
     pad: [['Y', 'Get out, get in, or steal any car you stand next to'], ['Left stick', 'Run'], ['Right stick', 'Look around'], ['A', 'Jump'], ['Menu', 'More options']] },
   { t: 'Weapons', keys: [['Tab', 'Hold it, move the mouse to a weapon, let go'], ['Left click', 'Punch or shoot'], ['Right click', 'Hold to aim'], ['R', 'Reload']],
     touch: [['Guns', 'Pick a weapon'], ['Fire', 'Punch or shoot. Slide on it to aim'], ['Aim', 'Look down the sights, tap again to stop'], ['Load', 'Reload']],
-    pad: [['LB / RB', 'Change weapon'], ['RT', 'Punch or shoot'], ['LT', 'Hold to aim'], ['X', 'Reload']], note: 'You start with a Glock. Yellow dots on the map are more guns.' },
+    pad: [['LB / RB', 'Change weapon'], ['RT', 'Punch or shoot'], ['LT', 'Hold to aim'], ['X', 'Reload']], note: 'You start with a Glock. Buy more guns and ammunition at Ammo Depot, marked A on the map. You keep them for good.' },
   { t: 'Shoot from the car', keys: [['Mouse', 'Point at what you want to hit'], ['Left click', 'Shoot'], ['Tab', 'Change gun'], ['Right drag', 'Look around']],
     touch: [['Shoot', 'Hold it. It aims at the nearest target in view'], ['Drag the screen', 'Look another way to pick another target'], ['Guns', 'Change gun']],
     pad: [['RB', 'Shoot. It aims at the nearest target in view'], ['Right stick', 'Look another way to pick another target'], ['LB', 'Change gun']], note: 'Only small guns fit: the Glock, the Python revolver and the MP5.' },
   { t: 'Money, cars and police', keys: [['E', 'Buy a toy car, or open your garage'], ['G', 'Your toy cars. Throw one outside to drive it']],
     touch: [['Green button', 'Buy, get in, or open your garage'], ['Toys', 'Your toy cars. Throw one outside to drive it']],
     pad: [['Y', 'Buy a toy car, or open your garage'], ['D-pad up', 'Your toy cars. Throw one outside to drive it']],
-    more: [['T on the map', 'Toy car shop'], ['$ on the map', 'Supermarkets. Aim a gun at the clerk to rob one'], ['Stars', 'More stars, more police. Hide until they give up']] },
+    more: [['T on the map', 'Toy car shop'], ['$ on the map', 'Supermarkets. Aim a gun at the clerk to rob one'], ['A, B, C', 'Guns, burgers for health, clothes'], ['Stars', 'Hide until the police give up. After five minutes they stop']] },
   { t: 'Play with friends', keys: [['Enter', 'Open the chat. Enter again sends your message'], ['Esc', 'Close the chat']], touch: [['Chat', 'Under the names of your friends. Tap it to write']], pad: [['Chat', 'Click or tap it. You need a keyboard to write']],
     more: [['Start screen', 'Tap Play with friends to create a room'], ['Code', 'Give it to your friends so they can join']] },
 ];
@@ -30,9 +30,9 @@ const kindNow = () => ui.pad ? 'pad' : ui.touch ? 'touch' : 'keys';
 const deviceName = () => ui.pad ? 'a controller' : ui.touch ? Math.min(screen.width, screen.height) < 600 ? 'a phone' : 'a tablet' : 'a computer';
 
 export function makePanels({ start, playing, onClose }) {
-  let page = 0, kind = 'keys', chosen = false, back = null; const S = { open: null };
+  let page = 0, kind = 'keys', chosen = false, back = null; const S = { open: null, show: id => show(id) };
   $('credits').innerHTML = CREDITS.map(([gun, model, by, lic, url]) => `<li><b>${gun}</b><span><a href="${url}" target="_blank" rel="noopener noreferrer">${model}</a> by ${by}</span><small>${lic}</small></li>`).join('');
-  const show = id => { body.remove('menuing', 'setting', 'teaching'); S.open = id; if (id) body.add(id); $('menu').setAttribute('aria-expanded', 'false'); };
+  const show = id => { body.remove('menuing', 'setting', 'teaching', 'storing'); S.open = id; if (id) body.add(id); $('menu').setAttribute('aria-expanded', 'false'); };
   function draw() {
     if (!chosen) kind = kindNow(); const p = PAGES[page], last = page === PAGES.length - 1; $('tdev').textContent = chosen ? 'Showing the controls for:' : `You are ${ui.pad ? 'using' : 'on'} ${deviceName()}, so these are your controls:`;
     for (const b of $('tkind').children) { b.classList.toggle('hot', b.dataset.k === kind); b.setAttribute('aria-pressed', b.dataset.k === kind); }

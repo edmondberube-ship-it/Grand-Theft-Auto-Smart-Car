@@ -29,6 +29,14 @@ export function createPhysics(R) {
     world.createCollider(R.ColliderDesc.convexHull(p).setTranslation(r.x, r.y, r.z).setRotation(quat(r.yaw)).setFriction(.7));
   }
 
+  /* Posts, trees, fences and furniture only matter near you: far ones are switched off to keep each step short. Buildings and ground always stay. */
+  const CELL = 40, cells = new Map(); let seenAt = [];
+  for (const o of [...boxes, ...discs]) if (o.col && !(Math.max(o.w || 0, o.d || 0) > 7)) { const i = Math.floor(o.x / CELL), j = Math.floor(o.z / CELL), k = i * 999 + j; if (!cells.has(k)) cells.set(k, { x: (i + .5) * CELL, z: (j + .5) * CELL, on: true, list: [] }); cells.get(k).list.push(o); }
+  function around(...at) { // at: x, z of everything that needs solid surroundings
+    if (seenAt.length === at.length && at.every((v, i) => Math.abs(v - seenAt[i]) < 8)) return; seenAt = at;
+    for (const c of cells.values()) { let d = 1e9; for (let i = 0; i < at.length; i += 2) d = Math.min(d, Math.hypot(c.x - at[i], c.z - at[i + 1])); const on = d < (c.on ? 145 : 125); if (on !== c.on) { c.on = on; for (const o of c.list) o.col.setEnabled(on && !o.gone); } }
+  }
+
   /* Car. Body origin sits on the road surface, midway between the axles. */
   const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setCcdEnabled(true).setCanSleep(false).setLinearDamping(.02).setAngularDamping(.6)
     .setAdditionalMassProperties(820, { x: 0, y: .2, z: .05 }, { x: 640, y: 700, z: 480 }, { x: 0, y: 0, z: 0, w: 1 }));
@@ -161,5 +169,5 @@ export function createPhysics(R) {
 
   place(spawn.x, spawn.z, spawn.yaw);
   const nearRoad = (x, z) => nearestRoad(x, z).d;
-  return { before, loose, felled, movers, knock, mend, nearRoad, R, world, car, items, step, place, respawn, resetProps, countHits, dir };
+  return { around, before, loose, felled, movers, knock, mend, nearRoad, R, world, car, items, step, place, respawn, resetProps, countHits, dir };
 }

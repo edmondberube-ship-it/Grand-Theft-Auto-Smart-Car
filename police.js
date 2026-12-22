@@ -7,6 +7,7 @@ import { SKIN, HAIR, pick, palette, drawDriver } from './figures.js';
 const REST = .25, SAG = .075, MAX = 8;
 const WANT = [0, 1, 2, 3, 5, 7], LOSE = [0, 14, 24, 38, 52, 70], REST_ = [0, 20, 17, 13, 9, 6], // seconds out of sight before they give up, and before a beaten car is replaced
   CREW_HP = 55, CAR_HP = 130; // cars after you at each star level, two officers in each
+export const LONG = 300;
 export const STARS_AT = [4, 9, 17, 30, 50]; // crime points for each star: one accident is never enough
 
 /* Road map: every road sample is a node; crossings join roads together */
@@ -26,7 +27,7 @@ export function makePolice(buildCar, figs, phys, people, fx, who, traffic) { // 
     body.setEnabled(false); const model = buildCar(); model.group.visible = false;
     return { body, v, model, crew: [], hp: CAR_HP, burn: 0, on: false, steer: 0, spin: 0, spin0: 0, stuck: 0, back: 0, jams: 0, wait: 0, aim: { x: 0, z: 0 }, dist: 999, sees: false, close: false, p0: new THREE.Vector3(), p1: new THREE.Vector3(), q0: new THREE.Quaternion(), q1: new THREE.Quaternion() };
   });
-  const S = { cops, limit: MAX, spot: { x: 0, z: 0 }, stars: 0, robbery: false, wait: 6, heat: 0, calm: 0, hurtYou: null, seenAgo: 0, met: false, bust: 0, event: null, nearest: 999 };
+  const S = { cops, limit: MAX, chase: 0, spot: { x: 0, z: 0 }, stars: 0, robbery: false, wait: 6, heat: 0, calm: 0, hurtYou: null, seenAgo: 0, met: false, bust: 0, event: null, nearest: 999 };
   let last = { x: 0, z: 0 }, think = 0, clock = 0; const iq = new THREE.Quaternion(), lo = new THREE.Vector3(), ld = new THREE.Vector3(), t3 = new THREE.Vector3();
   const fwd = b => { const q = b.rotation(); return { x: 2 * (q.x * q.z + q.w * q.y), y: 2 * (q.y * q.z - q.w * q.x), z: 1 - 2 * (q.x * q.x + q.y * q.y) }; };
   const upY = b => { const q = b.rotation(); return 1 - 2 * (q.x * q.x + q.z * q.z); };
@@ -88,7 +89,8 @@ export function makePolice(buildCar, figs, phys, people, fx, who, traffic) { // 
     // A shop alarm: three stars at once, cars from close by, and tips about where you are for the first 40 seconds
     raid() { S.robbery = true; S.hunt = 40; S.tip = 0; S.gap = 0; this.crime(Math.max(1, STARS_AT[2] - S.heat)); S.gap = 0; },
     capture() { for (const c of cops) if (c.on) { c.p0.copy(c.p1); c.q0.copy(c.q1); read(c); } },
-    update(dt) { // game rules, in game time
+    update(dt, real = dt) { // game rules, in game time
+      S.chase = S.stars ? S.chase + real : 0; if (S.chase > LONG) { S.chase = 0; S.robbery = false; S.stars = 0; S.heat = 0; S.event = 'gaveup'; S.quit = 0; for (const o of officers) o.aim = false; } // five minutes, and they give up
       clock += dt; const on = cops.filter(c => c.on), active = on.filter(c => !c.dead && alive(c).length);
       for (const c of on) { // empty and burning cars
         if (c.burn > 0 && (c.burn -= dt) <= 0) { c.dead = true; for (const m of c.crew) if (!m.o) m.hp = 0; S.onBoom?.(c); }
@@ -127,7 +129,7 @@ export function makePolice(buildCar, figs, phys, people, fx, who, traffic) { // 
       for (const m of aboard(c)) for (const [y, r, k] of [[1.24, .18, 2.5], [.98, .25, 1]]) { const sx = m === c.crew[0] ? .36 : -.36; t3.set(sx, y, -.12).sub(lo); const t = t3.dot(ld); if (Math.hypot(lo.x + ld.x * t - sx, lo.y + ld.y * t - y, lo.z + ld.z * t + .12) < r && lo.y + ld.y * t > .92) { m.hp -= dmg * k; if (m.hp <= 0) m.slump = true; return m.hp <= 0 ? 'dead' : 'hurt'; } }
       if (!c.dead) { c.hp -= dmg * .55; if (c.hp <= 0 && !(c.burn > 0)) c.burn = 3; } return 'body';
     },
-    clear() { cops.forEach(off); for (const o of officers) { o.state = 'off'; o.car = o.mate = null; o.body.setEnabled(false); } S.robbery = false; S.gap = 2; S.had = 0; S.stars = S.heat = S.bust = 0; S.met = false; },
+    clear() { cops.forEach(off); for (const o of officers) { o.state = 'off'; o.car = o.mate = null; o.body.setEnabled(false); } S.robbery = false; S.gap = 2; S.had = 0; S.stars = S.heat = S.bust = S.chase = 0; S.met = false; },
     draw(a, eye) { for (const c of cops) if (c.on) { const g = c.model.group; g.position.lerpVectors(c.p0, c.p1, a); g.position.y += .05; g.quaternion.slerpQuaternions(c.q0, c.q1, a); g.updateMatrix(); if (!c.dead) c.crew.forEach((m, i) => { if (!m.o && (m.hp > 0 || m.slump)) drawDriver(figs, 'cop', g.matrix, m.pal, i ? 0 : c.steer, eye.distanceTo(c.p1) > 9, m.hp <= 0, i === 1); }); c.model.wheels.forEach((w, i) => { w.hub.rotation.y = i < 2 ? c.steer : 0; w.spin.rotation.x = c.spin0 + (c.spin - c.spin0) * a; }); c.model.flash(clock + cops.indexOf(c) * .13, S.stars > 0 && !c.dead && alive(c).length > 0, Math.min(1, Math.max(0, eye.distanceTo(c.p1) / 5 - .7))); } },
     hitboxes() { return cops.filter(c => c.on).map(c => { const f = fwd(c.body), l = Math.hypot(f.x, f.z) || 1; return { pos: c.body.translation(), vel: c.body.linvel(), f: { x: f.x / l, z: f.z / l }, hw: .78, hl: 1.5 }; }); },
   });

@@ -31,7 +31,7 @@ export function makeArmoury(scene, kit) {
   const S = { own: { fist: {}, toy: {}, pistol: { mag: 17, left: Infinity } }, gun: 'fist', last: 'pistol', wait: 0, reload: 0 };
   Object.defineProperty(S, 'def', { get: () => byId[S.gun] });
   const inst = {}; for (const g of GUNS) if (g.id !== 'fist') { const m = inst[g.id] = new THREE.InstancedMesh(kit.geo[g.id], kit.skins[g.id] || kit.plain, 12); m.castShadow = true; m.frustumCulled = false; m.count = 0; scene.add(m); }
-  const ring = new THREE.InstancedMesh(new THREE.RingGeometry(.52, .66, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffc93c, transparent: true, opacity: .85, side: THREE.DoubleSide }), pickups.length); ring.frustumCulled = false; scene.add(ring);
+  const ring = new THREE.InstancedMesh(new THREE.RingGeometry(.52, .66, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffc93c, transparent: true, opacity: .85, side: THREE.DoubleSide }), Math.max(1, pickups.length)); ring.count = pickups.length; ring.frustumCulled = false; scene.add(ring);
   const spots = pickups.map(p => ({ ...p, y: ground(p.x, p.z), back: 0 })), M = new THREE.Matrix4(), P = new THREE.Vector3(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), hide = new THREE.Matrix4().makeScale(0, 0, 0);
   const missile = new THREE.Mesh(kit.geo.missile, kit.plain); missile.visible = false; scene.add(missile); let shot = null;
   return Object.assign(S, {
