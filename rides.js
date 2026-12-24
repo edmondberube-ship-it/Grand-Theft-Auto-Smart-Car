@@ -22,14 +22,14 @@ export function makeLot(phys, rider, mycar) {
   const drop = c => { list.splice(list.indexOf(c), 1); world.removeRigidBody(c.body); c.g.model.group.visible = false; pool.push(c.g); };
   return { list,
     // Leave a car where it stands
-    leave(ride, p, q, v) {
-      if (p.y < -1) return; while (list.length >= MAX) drop(list.filter(c => !c.ride.mine).sort((a, b) => b.p.distanceTo(p) - a.p.distanceTo(p))[0] || list[0]);
+    leave(ride, p, q, v, home = false) { // home: parked at the police station, always there
+      if (p.y < -1) return; while (!home && list.filter(c => !c.home).length >= MAX) drop(list.filter(c => !c.ride.mine && !c.home).sort((a, b) => b.p.distanceTo(p) - a.p.distanceTo(p))[0] || list.find(c => !c.home));
       const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(p.x, p.y + .03, p.z).setRotation(q).setLinvel(v.x, 0, v.z).setLinearDamping(.5).setAngularDamping(1.5).setAdditionalMassProperties(860, { x: 0, y: .22, z: 0 }, { x: 760, y: 820, z: 520 }, { x: 0, y: 0, z: 0, w: 1 }));
       for (const [x, y, z, cy, cz] of [[.78, .38, 1.4, .72, 0], [.62, .3, .85, 1.3, -.25]]) world.createCollider(R.ColliderDesc.roundCuboid(x - .1, y - .1, z - .1, .1).setTranslation(0, cy, cz).setDensity(0).setFriction(.3).setRestitution(.12).setCollisionGroups(0x0004ffff), body);
       for (const x of [-1, 1]) for (const z of [-1, 1]) world.createCollider(R.ColliderDesc.ball(WHEEL_R).setTranslation(x * .62, WHEEL_R, z * AXLE).setDensity(0).setFriction(.7).setCollisionGroups(0x00100021), body);
-      const g = pool.pop() || rider.make(); rider.wear(g, ride, mycar()); g.model.group.visible = true; list.push({ ride, body, g, p: new THREE.Vector3(p.x, p.y, p.z), yaw: 0 });
+      const g = pool.pop() || rider.make(); rider.wear(g, ride, mycar()); g.model.group.visible = true; list.push({ ride, home, body, g, p: new THREE.Vector3(p.x, p.y, p.z), yaw: 0 });
     },
-    drop, forget(f) { for (const c of [...list]) if (f(c.ride)) drop(c); }, clear() { for (const c of [...list]) drop(c); },
+    drop, forget(f) { for (const c of [...list]) if (f(c.ride)) drop(c); }, clear() { for (const c of [...list]) if (!c.home) drop(c); },
     update(eye) { for (const c of [...list]) { const p = c.body.translation(), q = c.body.rotation(); if (p.y < -3) { drop(c); continue; } c.p.set(p.x, p.y, p.z); c.yaw = Math.atan2(2 * (q.x * q.z + q.w * q.y), 1 - 2 * (q.x * q.x + q.y * q.y)); const G = c.g.model.group; G.visible = eye.distanceTo(c.p) < 260; G.position.copy(c.p); G.position.y += .02; G.quaternion.copy(Q.set(q.x, q.y, q.z, q.w)); c.g.model.cop?.flash(0, false, 0); } },
     boxes() { return list.map(c => ({ pos: c.p, vel: c.body.linvel(), f: { x: Math.sin(c.yaw), z: Math.cos(c.yaw) }, hw: .78, hl: 1.47 })); },
   };

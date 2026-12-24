@@ -65,15 +65,16 @@ for (const b of blocks) {
 /* Shops you can walk into. Local axes: x right, z out of the front; door = where the door gap sits along the front. */
 export const shops = [{ id: 'toy', type: 'toy', name: 'Toy Cars', model: 'toyshop', x: 21, z: -19, yaw: -Math.PI / 2, w: 14, d: 10, h: 4.4, door: 0 }, { id: 'garage', type: 'garage', name: 'My garage', model: 'garage', x: -20, z: -19, yaw: Math.PI / 2, w: 14, d: 12, h: 4.6, door: 0, dw: 5, lintel: 3.5 }];
 /* The other shops take the ground of the building nearest to where they should be. A wide building only gives up one end. */
-const KIND = { market: { w: 24, d: 16, door: -4 }, guns: { w: 12, d: 11, door: 0 }, burger: { w: 12, d: 11, door: 0 }, clothes: { w: 12, d: 11, door: 0 }, hair: { w: 12, d: 11, door: 0 } };
+const KIND = { market: { w: 24, d: 16, door: -4 }, guns: { w: 12, d: 11, door: 0 }, burger: { w: 12, d: 11, door: 0 }, clothes: { w: 12, d: 11, door: 0 }, hair: { w: 12, d: 11, door: 0 }, police: { w: 24, d: 13, door: 0, h: 8.6, dw: 2.4, lintel: 3, back: 7.5 } }; // back: how far it stands from the sidewalk
 function carve(type, name, tx, tz, sign) {
   const K = KIND[type]; let b = null, bd = 1e9; for (const q of buildings) { if (q.kind !== 'mid' && q.kind !== 'mix' || q.w < K.w + .1) continue; const s = q.yaw ? -1 : 1, d = Math.hypot(Math.max(0, Math.abs(q.x - tx) - q.w / 2), q.z + s * q.d / 2 - tz) + Math.abs(q.x - tx) * .02; if (d < bd) { bd = d; b = q; } }
   const s = b.yaw ? -1 : 1, front = b.z + s * b.d / 2; let x = b.x; if (b.w - K.w < 8) b.kind = 'market'; else { const left = tx < b.x; x = left ? b.x - b.w / 2 + K.w / 2 + .1 : b.x + b.w / 2 - K.w / 2 - .1; b.w -= K.w + .2; b.x += (left ? 1 : -1) * (K.w / 2 + .1); b.corner = true; }
-  shops.push({ id: sign || type + shops.length, type, name, sign, model: { guns: 'gunshop', hair: 'salon' }[type] || type, x, z: front - s * K.d / 2, yaw: b.yaw, w: K.w, d: K.d, h: 4.4, door: K.door });
+  shops.push({ id: sign || type + shops.length, type, name, sign, model: { guns: 'gunshop', hair: 'salon', police: 'station' }[type] || type, x, z: front - s * (K.d / 2 + (K.back || 0)), yaw: b.yaw, w: K.w, d: K.d, h: K.h || 4.4, door: K.door, dw: K.dw, lintel: K.lintel, back: K.back });
 }
 carve('market', 'Fresh Mart', 58, -10.5, 'signA'); carve('market', 'City Grocer', -58, -80.5, 'signB'); carve('market', 'Sunny Foods', 72, 269, 'signC'); carve('market', 'Harbor Market', -144, -220.5, 'signD');
 carve('guns', 'Ammo Depot', 10, -80.5); carve('burger', 'Burger Stop', 95, -10.5); carve('clothes', 'Fresh Threads', -20, -80.5); carve('guns', 'Ammo Depot', 216, 199.5); carve('burger', 'Burger Stop', 216, -80.5); carve('burger', 'Burger Stop', 60, 199.5); carve('clothes', 'Fresh Threads', 144, 10.5); carve('guns', 'Ammo Depot', -60, -220.5);
-carve('hair', 'Sharp Cuts', 40, -80.5); carve('hair', 'Sharp Cuts', 120, 10.5);
+carve('hair', 'Sharp Cuts', 40, -80.5); carve('hair', 'Sharp Cuts', 120, 10.5); carve('police', 'Police station', 94, -80.5);
+export const station = shops.at(-1); // the police let you go here
 export const inside = (s, lx, lz) => [s.x + Math.cos(s.yaw) * lx + Math.sin(s.yaw) * lz, s.z - Math.sin(s.yaw) * lx + Math.cos(s.yaw) * lz];
 export const localTo = (s, x, z) => { const dx = x - s.x, dz = z - s.z; return [Math.cos(s.yaw) * dx - Math.sin(s.yaw) * dz, Math.sin(s.yaw) * dx + Math.cos(s.yaw) * dz]; };
 export const shopAt = (x, z) => shops.find(s => { const [a, b] = localTo(s, x, z); return Math.abs(a) < s.w / 2 && Math.abs(b) < s.d / 2; });
@@ -121,7 +122,7 @@ for (const [x, z] of [[-24, -52], [24, -52], [-24, -58]]) put('planter', x, z, 0
 for (const [x, z, y] of [[-26, -36, Math.PI / 2], [26, -36, -Math.PI / 2], [26, -28, -Math.PI / 2], [12, -58, 0]]) put('bench', x, z, y, .75);
 put('crane', 144, 104, .5, 1.6); for (const [x, z] of [[122, 122], [166, 86]]) put('girders', x, z, .3, 1.8); put('digger', 148, 84, 2.2, 2);
 for (let x = -266; x <= 266; x += 19) for (const s of [-1, 1]) if (free(x, s * (EDGE_Z - 14.5), 1.5)) put(Math.round(x / 19) % 2 ? 'bench' : 'tree', x, s * (EDGE_Z - 14.5), s > 0 ? 0 : Math.PI, .6);
-for (const s of shops) for (let i = fixed.length; i--;) { const f = fixed[i]; if (f.type === 'signal') continue; const [a, b] = localTo(s, f.x, f.z), door = Math.abs(a - s.door) < 1.2 + (s.dw || 2) / 2 && b > 0 && b < s.d / 2 + (f.type === 'lamp' ? 3 : 7); if (door || Math.abs(a) < s.w / 2 + .5 && Math.abs(b) < s.d / 2 + 1.6) fixed.splice(i, 1); } // keep shop fronts clear
+for (const s of shops) for (let i = fixed.length; i--;) { const f = fixed[i]; if (f.type === 'signal') continue; const [a, b] = localTo(s, f.x, f.z), door = Math.abs(a - s.door) < 1.2 + (s.dw || 2) / 2 && b > 0 && b < s.d / 2 + (f.type === 'lamp' ? 3 : 7); if (door || Math.abs(a) < s.w / 2 + .5 && (s.back && b > 0 ? b < s.d / 2 + s.back + (f.type === 'lamp' ? 2 : 6) : Math.abs(b) < s.d / 2 + 1.6)) fixed.splice(i, 1); } // keep shop fronts clear
 for (let i = fixed.length; i--;) if (fixed[i].type === 'meter' || fixed[i].type === 'bikerack' && i % 2) fixed.splice(i, 1); // tidy sidewalks
 export const solids = [{ x: EDGE_X - 5.5, z: -105, w: 11, d: 18, h: 24 }]; // the bridge's stone anchorage
 export const trees = [];
@@ -165,6 +166,7 @@ for (const s of shops) { // walls with a door gap, a roof, and the furniture
   else if (s.type === 'guns') { add(-4.2, 3.4, -3, -2.1, 1.05); add(-5.7, -4.85, -1.2, 3.4, 1.05); add(5.1, 5.7, -3.5, 3.4, 2); }
   else if (s.type === 'burger') { add(-4.6, 4.6, -1.9, -1, 1.05); for (const k of [-1, 1]) add(k * 4.3 - 1.2, k * 4.3 + 1.2, 1.3, 2.5, .76); }
   else if (s.type === 'hair') { for (const k of [-1, 1]) { add(k * 5.45 - .25, k * 5.45 + .25, -3.4, 3.6, 2.6); for (const z of [-2.3, .1, 2.5]) add(k * 4.35 - .4, k * 4.35 + .4, z - .35, z + .35, 1.4); add(k * 4.9 - .3, k * 4.9 + .3, 4.3, 4.9, 1.2); } add(-5.2, 2.1, -5.2, -4.4, 2.4); add(2.9, 5.4, -4.2, -3.5, 1); }
+  else if (s.type === 'police') { add(-3.4, 3.4, -1.7, -.8, 1.1); add(-11.7, -5.6, -2.7, -2.5, 2.95); add(-5.7, -5.6, -6.2, -2.6, 2.95); add(-11.7, -10.9, -1.2, 3.4, 1); for (const z of [-3.9, -.6, 2.7]) { add(6.2, 8.6, z - .55, z + .55, 1); add(7.05, 7.55, z - 1.3, z - .75, 1); } add(11.06, 11.7, -5.9, -3.2, 1.4); add(4.93, 5.07, -1.75, 3.75, 1); for (const k of [-1, 1]) { add(k * 1.75 - .28, k * 1.75 + .28, 6.45, 6.98, 3.2); add(k * 4 - .3, k * 4 + .3, 5.2, 5.8, 1.2); } add(10.8, 11, 6.8, 7, 3); }
   else if (s.type === 'clothes') { for (const k of [-1, 1]) add(k * 3.2 - 1.1, k * 3.2 + 1.1, -.4, .4, 1.4); add(-5.6, 1.6, -5.2, -4.6, 2.2); add(2.9, 5.5, -3.9, -3.1, 1); for (const k of [-1, 1]) add(k * 4 - .35, k * 4 + .35, 3.75, 4.45, 1.9); }
   else { for (const [x, a, b] of [[-9.2, -5.2, 2.2], [-6.6, -5.2, 2.2], [-1.6, -5.2, 1.6], [1.2, -5.2, 1.6], [4, -5.2, -.6], [6.8, -5.2, -.6]]) add(x - .44, x + .44, a, b, 1.8); add(-11.7, 9.4, -7.7, -6.85, 2.5); add(-10.25, -7.55, 4.15, 6.45, .85); add(4.55, 8.25, 3.5, 4.4, 1); add(8.2, 9.05, 2, 4.4, 1); add(9.6, 11.2, -.5, .4, 1.9); add(8, 10, 8.2, 8.9, 1); }
 }
